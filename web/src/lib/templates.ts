@@ -5,6 +5,8 @@ export function blankTemplate(name: string, id: string): Template {
     resourceType: 'waypoints',
     id,
     name,
+    // A new template offers the description; absent would mean false.
+    includeDescription: true,
     schema: { type: 'object', properties: {} }
   }
 }
@@ -63,5 +65,23 @@ export function withDescription<T extends Template>(t: T, value: string): T {
   const out = { ...t }
   if (value) out.description = value
   else delete out.description
+  return out
+}
+
+/** Whether data entry offers the root description: only an explicit `true`. */
+export function includesDescription(t: Pick<Template, 'includeDescription'>): boolean {
+  return t.includeDescription === true
+}
+
+/**
+ * The template with the Description checkbox applied. Unchanged: the stored
+ * member is left exactly as it was. Ticked: `true`. Unticked: the member is
+ * removed, since absent already means false.
+ */
+export function withIncludeDescription<T extends Template>(t: T, include: boolean): T {
+  if (include === includesDescription(t)) return t
+  const out = { ...t }
+  if (include) out.includeDescription = true
+  else delete out.includeDescription
   return out
 }

@@ -121,7 +121,10 @@ ul.error, ul.warning { margin: 0.25rem 0; padding-left: 1.2rem; }
 .row-toggle:hover .chevron { stroke: currentColor; }
 @media (prefers-reduced-motion: reduce) { .chevron { transition: none; } }
 .row-title { display: flex; flex-direction: column; min-width: 0; }
-.row-fixed { opacity: 0.6; background: transparent; cursor: default; }
+.row-fixed { background: transparent; cursor: default; }
+/* Greyed: these are not template properties. The checkbox stays full strength. */
+.row-fixed .row-title { opacity: 0.6; }
+.root-include { width: 1.2em; height: 1.2em; margin: 0.05em 0 0; flex: none; }
 .row-fixed .fixed-toggle { cursor: default; }
 .spacer-slot { visibility: hidden; }
 .with-lock { display: flex; align-items: center; gap: 0.35rem; }

@@ -130,9 +130,20 @@ Shape (from #3407 §1.5 and #3077 §1.3; members this plugin understands):
   },
   "summary": ["minDepth", "vhfChannel"], // optional, ordered subset of field names
   "icon": "marina",                      // optional, default symbol (Symbols API ref)
-  "icons": ["marina", "custom:poi_*"]    // optional, allowed symbols (globs)
+  "icons": ["marina", "custom:poi_*"],   // optional, allowed symbols (globs)
+  "includeDescription": true             // optional, default false (see below)
 }
 ```
+
+`includeDescription` says whether data entry for a resource of this type
+offers the resource's own root `description` (which, like `name`, lives at the
+resource root, outside the property bag). `true`: offer it. Absent or
+`false`: a conforming client leaves the Description field out of its
+data-entry form for resources of this type. It never deletes or hides a
+description a resource already has; it only does not prompt for one. `name`
+is always offered and has no such switch. The editor's **New → Blank**
+template starts with `includeDescription: true`; a copy keeps its source's
+setting.
 
 On the wire the provider adds `$source: "signalk-resource-template-manager"`
 and `timestamp` (ISO 8601, last write). Neither is stored from a request body:
@@ -188,6 +199,7 @@ Errors (from #3407 §1.6 and §1.9):
 10. `summary`, when present, is not an array of strings.
 11. `icon`, when present, is not a non-empty string; `icons`, when present, is
     not an array of non-empty strings.
+12. `includeDescription`, when present, is not a boolean.
 
 Warnings:
 
@@ -351,8 +363,14 @@ outside the list or pressing Escape puts the rows back as they were.
 The list opens with two fixed, greyed-out entries, **Waypoint Name**
 ("`name` · Text") and **Waypoint Description** ("`description` · Text"): a
 reminder that every waypoint has these at its root, outside the property bag,
-whatever its template. They are not properties of the template, have no
-controls, cannot be moved, and nothing can be dragged above them.
+whatever its template. They are not properties of the template, cannot be
+moved, and nothing can be dragged above them. In place of the expand/collapse
+chevron each has a checkbox saying whether data entry offers it:
+
+- Waypoint Name: always ticked and disabled (the name is always offered).
+- Waypoint Description: bound to `includeDescription` (§4). Ticking writes
+  `true`; unticking removes the member (absent means false). An untouched
+  checkbox leaves the stored member exactly as it was.
 
 Each row's editor expands and collapses from its header. A collapsed row shows
 its label, property name, kind and whether it is required, plus a ⚠ marker
@@ -487,8 +505,9 @@ the focus out of the field being typed in.
 - Each field shows its label, then its input, then its description (if
   any), then any validation message.
 - Above the template's properties, a **Name** box (placeholder "Waypoint
-  name") and a two-line **Description** box (placeholder "Waypoint
-  description"), neither with a description of its own, stand in for the
+  name") and, only when `includeDescription` is `true`, a two-line
+  **Description** box (placeholder "Waypoint description"), neither with a
+  description of its own, stand in for the
   waypoint's root `name` and `description`, which every waypoint has whatever
   its template. They are not template properties and are never written to the
   template; the waypoint card shows the Name as the sample name.

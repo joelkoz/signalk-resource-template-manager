@@ -104,6 +104,12 @@ test('error 10: summary must be an array of strings', () => {
   assert.ok(check((t) => (t.summary = [null])).errors.length > 0)
 })
 
+test('error 12: includeDescription must be a boolean', () => {
+  assert.deepEqual(check((t) => (t.includeDescription = 'no')).errors, ['includeDescription must be true or false'])
+  assert.deepEqual(check((t) => (t.includeDescription = false)).errors, [])
+  assert.deepEqual(check((t) => (t.includeDescription = true)).errors, [])
+})
+
 test('error 11: icon and icons types', () => {
   assert.ok(check((t) => (t.icon = '')).errors.length > 0)
   assert.ok(check((t) => (t.icon = 3)).errors.length > 0)

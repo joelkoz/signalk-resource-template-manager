@@ -32,6 +32,9 @@ interface Props {
   resourceType: string
   /** Another provider's template: rows cannot be reordered. */
   readOnly: boolean
+  /** Whether data entry offers the waypoint's description (`includeDescription`). */
+  includeDescription: boolean
+  onIncludeDescriptionChange: (include: boolean) => void
   onChange: (m: FieldModel) => void
   /** Asks before a destructive change to a saved field; calls `go` to proceed. */
   confirmSavedChange: (what: 'delete' | 'kind', row: FieldRow, go: () => void) => void
@@ -50,7 +53,15 @@ function categoryText(value: string | undefined, categories: QuantityCategory[])
   return 'None'
 }
 
-export function FieldsPane({ model, resourceType, readOnly, onChange, confirmSavedChange }: Props) {
+export function FieldsPane({
+  model,
+  resourceType,
+  readOnly,
+  includeDescription,
+  onIncludeDescriptionChange,
+  onChange,
+  confirmSavedChange
+}: Props) {
   const [dragUid, setDragUid] = useState<string | null>(null)
   // The row just added: its Label box takes the focus.
   const [addedUid, setAddedUid] = useState<string | null>(null)
@@ -120,12 +131,24 @@ export function FieldsPane({ model, resourceType, readOnly, onChange, confirmSav
           <li
             key={m.key}
             className="row row-fixed"
-            title={`Every waypoint has a ${m.key}. It is not part of the template and cannot be changed here.`}
+            title={
+              m.key === 'name'
+                ? 'Every waypoint has a name, and data entry always offers it.'
+                : 'Every waypoint can have a description. Tick to offer it in data entry (includeDescription).'
+            }
           >
             <div className="row-head">
               <span className="handle spacer-slot" aria-hidden="true">⠿</span>
               <span className="row-toggle fixed-toggle">
-                <span className="chevron spacer-slot" aria-hidden="true" />
+                {/* In the chevron's place: whether data entry offers this member. */}
+                <input
+                  type="checkbox"
+                  className="root-include"
+                  aria-label={m.key === 'name' ? 'Name is always offered' : 'Offer a description in data entry'}
+                  checked={m.key === 'name' ? true : includeDescription}
+                  disabled={m.key === 'name'}
+                  onChange={(e) => onIncludeDescriptionChange(e.target.checked)}
+                />
                 <span className="row-title">
                   <strong>{m.title}</strong>
                   <span className="row-meta">

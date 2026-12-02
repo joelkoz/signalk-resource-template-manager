@@ -9,6 +9,7 @@ import { Template } from '../../../src/shared/types'
 import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { ServerData, useServerData } from '../context'
 import { convertsUnits, formatForDisplay, makeConverter } from '../lib/unitDisplay'
+import { includesDescription } from '../lib/templates'
 import { IconImage } from './IconImage'
 import { Modal } from './Modal'
 import { NumberInput } from './NumberInput'
@@ -140,16 +141,18 @@ function PreviewContent({
             onChange={(e) => onWaypointNameChange(e.target.value)}
           />
         </div>
-        <div className="form-group">
-          <label className="control-label" htmlFor="preview-waypoint-description">Description</label>
-          <textarea
-            id="preview-waypoint-description"
-            rows={2}
-            value={waypointDescription}
-            placeholder="Waypoint description"
-            onChange={(e) => onWaypointDescriptionChange(e.target.value)}
-          />
-        </div>
+        {includesDescription(template) && (
+          <div className="form-group">
+            <label className="control-label" htmlFor="preview-waypoint-description">Description</label>
+            <textarea
+              id="preview-waypoint-description"
+              rows={2}
+              value={waypointDescription}
+              placeholder="Waypoint description"
+              onChange={(e) => onWaypointDescriptionChange(e.target.value)}
+            />
+          </div>
+        )}
         <PreviewBoundary key={schemaKey}>
           <Form
             schema={template.schema as RJSFSchema}

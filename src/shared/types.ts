@@ -32,6 +32,8 @@ export interface Template {
   summary?: string[]
   icon?: string
   icons?: string[]
+  /** Whether data entry offers the resource's root `description`; absent means false. */
+  includeDescription?: boolean
   [member: string]: unknown
 }
 

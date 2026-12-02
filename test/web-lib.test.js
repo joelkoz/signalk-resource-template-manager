@@ -10,7 +10,7 @@ const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKe
 const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, withKind, labelPatch } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
-const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription } = require(L + 'templates.js')
+const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
 const { isDirty } = require(L + 'editorState.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
 
@@ -463,8 +463,11 @@ test('copy takes every member except id, name and metadata', () => {
   copy.schema.properties.notes.title = 'changed'
   assert.equal(src.schema.properties.notes.title, 'Notes')
   assert.deepEqual(blankTemplate('Dive site', 'custom:dive-site'), {
-    resourceType: 'waypoints', id: 'custom:dive-site', name: 'Dive site', schema: { type: 'object', properties: {} }
+    resourceType: 'waypoints', id: 'custom:dive-site', name: 'Dive site', includeDescription: true, schema: { type: 'object', properties: {} }
   })
+  // a copy keeps the source's setting, including its absence
+  assert.equal('includeDescription' in copyTemplate(sample(), 'X', 'custom:x'), false)
+  assert.equal(copyTemplate({ ...sample(), includeDescription: true }, 'X', 'custom:x').includeDescription, true)
 })
 
 // ---- editor state --------------------------------------------------------
@@ -552,4 +555,18 @@ test('unitDisplay: only number fields with a known category convert', () => {
   assert.equal(convertsUnits({ type: 'number', 'x-sk-category': 'nope' }, cats), false)
   assert.equal(convertsUnits({ type: 'number' }, cats), false)
   assert.equal(convertsUnits(undefined, cats), false)
+})
+
+test('templates: includeDescription defaults to false and is written only when changed', () => {
+  const base = { resourceType: 'waypoints', id: 'x:y', name: 'Y', schema: { type: 'object' } }
+  assert.equal(includesDescription(base), false)
+  assert.equal(includesDescription({ ...base, includeDescription: false }), false)
+  assert.equal(includesDescription({ ...base, includeDescription: true }), true)
+  // unchanged: left exactly as stored (absent stays absent, explicit false stays)
+  assert.equal('includeDescription' in withIncludeDescription(base, false), false)
+  assert.equal(withIncludeDescription({ ...base, includeDescription: false }, false).includeDescription, false)
+  // ticked writes true; unticked again removes it
+  const on = withIncludeDescription(base, true)
+  assert.equal(on.includeDescription, true)
+  assert.equal('includeDescription' in withIncludeDescription(on, false), false)
 })

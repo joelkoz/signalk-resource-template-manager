@@ -127,6 +127,10 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
     }
   }
 
+  if (body.includeDescription !== undefined && typeof body.includeDescription !== 'boolean') {
+    errors.push('includeDescription must be true or false')
+  }
+
   const { icon, icons } = body
   if (icon !== undefined && !isNonEmptyString(icon)) {
     errors.push('icon must be a non-empty string')

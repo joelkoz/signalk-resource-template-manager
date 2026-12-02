@@ -11,7 +11,7 @@ import { newKeyError } from '../lib/fieldKey'
 import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, keyIsNew, renameWarning, rowError } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
 import { isDirty } from '../lib/editorState'
-import { templateShapeError, withDescription } from '../lib/templates'
+import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
 import { FieldsPane } from './FieldsPane'
@@ -39,6 +39,8 @@ interface State {
   description: string
   fields: FieldModel
   icons: IconsModel
+  /** The Waypoint Description checkbox (`includeDescription`). */
+  includeDescription: boolean
   /** The namespace and id while the template has never been saved. */
   idDraft: IdDraft
 }
@@ -50,12 +52,13 @@ function stateFrom(t: Template, saved: boolean): State {
     description: typeof t.description === 'string' ? t.description : '',
     fields: fieldsFromTemplate(t, saved),
     icons: iconsFromTemplate(t),
+    includeDescription: includesDescription(t),
     idDraft: draftFromId(t.id, t.name)
   }
 }
 
 function compose(s: State, id: string): Template {
-  const t = withDescription({ ...s.base, id, name: s.name }, s.description)
+  const t = withIncludeDescription(withDescription({ ...s.base, id, name: s.name }, s.description), s.includeDescription)
   return applyIcons(applyFields(t, s.fields), s.icons)
 }
 
@@ -373,6 +376,8 @@ export function Editor(props: EditorProps) {
                 model={state.fields}
                 resourceType={state.base.resourceType}
                 readOnly={props.readOnly}
+                includeDescription={state.includeDescription}
+                onIncludeDescriptionChange={(includeDescription) => setState({ ...state, includeDescription })}
                 onChange={(fields) => setState({ ...state, fields })}
                 confirmSavedChange={(what, row, go) => (saved ? confirmSavedChange(what, row, go) : go())}
               />
