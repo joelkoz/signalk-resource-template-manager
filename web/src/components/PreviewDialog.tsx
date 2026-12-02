@@ -89,6 +89,9 @@ interface PreviewProps {
   /** The sample waypoint's own name: scratch, like `data`. */
   waypointName: string
   onWaypointNameChange: (name: string) => void
+  /** The sample waypoint's own description: scratch, like `data`. */
+  waypointDescription: string
+  onWaypointDescriptionChange: (description: string) => void
   onClose: () => void
 }
 
@@ -115,7 +118,9 @@ function PreviewContent({
   data,
   onDataChange,
   waypointName,
-  onWaypointNameChange
+  onWaypointNameChange,
+  waypointDescription,
+  onWaypointDescriptionChange
 }: Omit<PreviewProps, 'onClose' | 'template'> & { template: Template }) {
   const server = useServerData()
   const schemaKey = JSON.stringify(template.schema)
@@ -125,7 +130,7 @@ function PreviewContent({
     <div className="preview">
       <fieldset className="preview-group">
         <legend>Input form</legend>
-        {/* Every waypoint has its own name; it is not a template property. */}
+        {/* Every waypoint has its own name and description; they are not template properties. */}
         <div className="form-group">
           <label className="control-label" htmlFor="preview-waypoint-name">Name</label>
           <input
@@ -133,6 +138,16 @@ function PreviewContent({
             value={waypointName}
             placeholder="Waypoint name"
             onChange={(e) => onWaypointNameChange(e.target.value)}
+          />
+        </div>
+        <div className="form-group">
+          <label className="control-label" htmlFor="preview-waypoint-description">Description</label>
+          <textarea
+            id="preview-waypoint-description"
+            rows={2}
+            value={waypointDescription}
+            placeholder="Waypoint description"
+            onChange={(e) => onWaypointDescriptionChange(e.target.value)}
           />
         </div>
         <PreviewBoundary key={schemaKey}>

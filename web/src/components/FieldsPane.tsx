@@ -21,6 +21,12 @@ import {
 import { makeConverter } from '../lib/unitDisplay'
 import { NumberInput } from './NumberInput'
 
+/** Members every waypoint has at its root, outside the template's property bag. */
+const ROOT_MEMBERS = [
+  { key: 'name', title: 'Waypoint Name' },
+  { key: 'description', title: 'Waypoint Description' }
+] as const
+
 interface Props {
   model: FieldModel
   resourceType: string
@@ -109,24 +115,27 @@ export function FieldsPane({ model, resourceType, readOnly, onChange, confirmSav
           drag.current.dropped = true
         }}
       >
-        {/* A reminder, not a property: every waypoint has its own name. */}
-        <li
-          className="row row-fixed"
-          title="Every waypoint has a name. It is not part of the template and cannot be changed here."
-        >
-          <div className="row-head">
-            <span className="handle spacer-slot" aria-hidden="true">⠿</span>
-            <span className="row-toggle fixed-toggle">
-              <span className="chevron spacer-slot" aria-hidden="true" />
-              <span className="row-title">
-                <strong>Waypoint Name</strong>
-                <span className="row-meta">
-                  <code>name</code> · {KIND_LABELS.text}
+        {/* Reminders, not properties: every waypoint has these at its root. */}
+        {ROOT_MEMBERS.map((m) => (
+          <li
+            key={m.key}
+            className="row row-fixed"
+            title={`Every waypoint has a ${m.key}. It is not part of the template and cannot be changed here.`}
+          >
+            <div className="row-head">
+              <span className="handle spacer-slot" aria-hidden="true">⠿</span>
+              <span className="row-toggle fixed-toggle">
+                <span className="chevron spacer-slot" aria-hidden="true" />
+                <span className="row-title">
+                  <strong>{m.title}</strong>
+                  <span className="row-meta">
+                    <code>{m.key}</code> · {KIND_LABELS.text}
+                  </span>
                 </span>
               </span>
-            </span>
-          </div>
-        </li>
+            </div>
+          </li>
+        ))}
         {rows.map((row, i) => (
           <li
             key={row.uid}

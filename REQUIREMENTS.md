@@ -348,10 +348,11 @@ accessibility). Dragging reorders live: the dragged row takes a neighbour's
 place as soon as the pointer crosses that neighbour's middle. Dropping
 outside the list or pressing Escape puts the rows back as they were.
 
-The list opens with a fixed, greyed-out **Waypoint Name** entry ("`name` ·
-Text"): a reminder that every waypoint has a name whatever its template.
-It is not a property of the template, has no controls, cannot be moved, and
-nothing can be dragged above it.
+The list opens with two fixed, greyed-out entries, **Waypoint Name**
+("`name` · Text") and **Waypoint Description** ("`description` · Text"): a
+reminder that every waypoint has these at its root, outside the property bag,
+whatever its template. They are not properties of the template, have no
+controls, cannot be moved, and nothing can be dragged above them.
 
 Each row's editor expands and collapses from its header. A collapsed row shows
 its label, property name, kind and whether it is required, plus a ⚠ marker
@@ -475,7 +476,8 @@ template never names a unit.
 
 The **Preview** button opens a popup (closed with **Close** or Escape). In the
 JSON tab it previews the JSON text as typed, or says why it cannot. The popup
-has two group boxes: **Input form** (the Name box and the Details form) and
+has two group boxes: **Input form** (the Name and Description boxes and the
+Details form) and
 **Chartplotter listing** (the waypoint card). Typing in the popup never moves
 the focus out of the field being typed in.
 
@@ -485,9 +487,11 @@ the focus out of the field being typed in.
 - Each field shows its label, then its input, then its description (if
   any), then any validation message.
 - Above the template's properties, a **Name** box (placeholder "Waypoint
-  name", no description) stands in for the waypoint's own `name`, which every waypoint has
-  whatever its template. It is not a template property and is never written
-  to the template; the waypoint card shows it as the sample name.
+  name") and a two-line **Description** box (placeholder "Waypoint
+  description"), neither with a description of its own, stand in for the
+  waypoint's root `name` and `description`, which every waypoint has whatever
+  its template. They are not template properties and are never written to the
+  template; the waypoint card shows the Name as the sample name.
 - Number fields with a known `x-sk-category` use a custom widget that shows
   and accepts the value in the user's preferred unit for that category, with
   the unit symbol, and keeps the form data in the base unit — what a

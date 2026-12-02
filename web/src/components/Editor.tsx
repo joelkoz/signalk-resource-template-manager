@@ -101,6 +101,7 @@ export function Editor(props: EditorProps) {
   const [previewOpen, setPreviewOpen] = useState(false)
   const [previewData, setPreviewData] = useState<PreviewData>({})
   const [previewName, setPreviewName] = useState('')
+  const [previewDescription, setPreviewDescription] = useState('')
 
   const id = saved ? state.base.id : draftId(state.idDraft)
   const key = joinKey(state.base.resourceType, id)
@@ -386,6 +387,8 @@ export function Editor(props: EditorProps) {
           onDataChange={setPreviewData}
           waypointName={previewName}
           onWaypointNameChange={setPreviewName}
+          waypointDescription={previewDescription}
+          onWaypointDescriptionChange={setPreviewDescription}
           onClose={() => setPreviewOpen(false)}
         />
       )}
