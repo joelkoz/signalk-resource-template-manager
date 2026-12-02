@@ -14,3 +14,38 @@ export function copyTemplate(source: Template, name: string, id: string): Templa
   const { id: _id, name: _name, $source: _s, timestamp: _t, ...rest } = structuredClone(source)
   return { ...rest, resourceType: source.resourceType, id, name, schema: rest.schema }
 }
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * Why a value cannot be shown or edited as a template, or null. This is the
+ * shape the UI relies on to render, not the full contract (the shared
+ * validator checks that before every write): listings from other providers
+ * and text typed into the JSON tab are untrusted.
+ */
+export function templateShapeError(value: unknown): string | null {
+  if (!isObject(value)) return 'it is not a JSON object'
+  for (const member of ['resourceType', 'id', 'name'] as const) {
+    if (typeof value[member] !== 'string') return `"${member}" is not a string`
+  }
+  const schema = value.schema
+  if (!isObject(schema)) return '"schema" is not an object'
+  if (schema.properties !== undefined && !isObject(schema.properties)) return '"schema.properties" is not an object'
+  if (schema.required !== undefined && !Array.isArray(schema.required)) return '"schema.required" is not a list'
+  if (value.summary !== undefined && !Array.isArray(value.summary)) return '"summary" is not a list'
+  if (value.icons !== undefined && !Array.isArray(value.icons)) return '"icons" is not a list'
+  if (value.icon !== undefined && typeof value.icon !== 'string') return '"icon" is not a string'
+  return null
+}
+
+/** Splits a listing into the templates the UI can show and the keys it cannot. */
+export function usableListing<T>(all: Record<string, T>): { usable: Record<string, T>; unusable: string[] } {
+  const usable: Record<string, T> = {}
+  const unusable: string[] = []
+  for (const [key, value] of Object.entries(all)) {
+    if (templateShapeError(value) === null) usable[key] = value
+    else unusable.push(key)
+  }
+  return { usable, unusable }
+}

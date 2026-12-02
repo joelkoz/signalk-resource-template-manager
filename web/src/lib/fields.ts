@@ -30,6 +30,8 @@ export interface FieldRow {
   expanded: boolean
   /** UI only, never stored: a saved key is locked until the user unlocks it. */
   keyUnlocked: boolean
+  /** UI only: true once the key was typed (or came from a template); it then stops following the label. */
+  keyEdited: boolean
   kind: Kind
   title: string
   description: string
@@ -153,6 +155,7 @@ export function fieldsFromTemplate(template: Template, saved = true): FieldModel
       // An existing template opens with its properties collapsed.
       expanded: !saved,
       keyUnlocked: false,
+      keyEdited: true,
       required: required.includes(key),
       summary: summary.includes(key),
       original,
@@ -175,6 +178,7 @@ export function newRow(label: string, existing: readonly FieldRow[]): FieldRow {
     saved: false,
     expanded: true,
     keyUnlocked: false,
+    keyEdited: false,
     kind: 'text',
     title: label,
     description: '',
@@ -244,7 +248,16 @@ export function applyFields(template: Template, model: FieldModel): Template {
   const hadProperties = template.schema?.properties !== undefined
   if (model.rows.length > 0 || hadProperties) {
     const properties: Record<string, PropertySchema> = {}
-    for (const row of model.rows) properties[row.key] = toProperty(row)
+    // defineProperty, not assignment: a key named "__proto__" (possible from
+    // JSON or an import) must stay an own property, not set the prototype.
+    for (const row of model.rows) {
+      Object.defineProperty(properties, row.key, {
+        value: toProperty(row),
+        enumerable: true,
+        writable: true,
+        configurable: true
+      })
+    }
     out.schema.properties = properties
   }
 
@@ -318,6 +331,22 @@ export function unlockedKeyWarning(row: FieldRow): string | null {
 /** The row locked again, its key restored to the saved one. */
 export function relockKey(row: FieldRow): FieldRow {
   return { ...row, keyUnlocked: false, key: row.savedKey ?? row.key }
+}
+
+/**
+ * The row with a new kind. A whole-number row does not author a category but
+ * keeps the one its saved definition had (if any), so its category is reset
+ * to that: the editor then shows what will be written.
+ */
+export function withKind(row: FieldRow, kind: Exclude<Kind, 'locked'>): FieldRow {
+  if (kind !== 'integer') return { ...row, kind }
+  const original = row.original?.[CATEGORY_KEYWORD]
+  return { ...row, kind, category: typeof original === 'string' ? original : undefined }
+}
+
+/** The patch for a label edit: an unsaved row's key follows the label until typed. */
+export function labelPatch(row: FieldRow, title: string, otherKeys: ReadonlySet<string>): Partial<FieldRow> {
+  return row.saved || row.keyEdited ? { title } : { title, key: uniqueKey(keyForLabel(title), otherKeys) }
 }
 
 /** Why a row's own settings cannot be saved, or null. */

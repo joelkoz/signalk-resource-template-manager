@@ -132,6 +132,24 @@ test('warning 3: required names an undeclared field', () => {
   assert.equal(r.warnings.length, 1)
 })
 
+test('warning 5: required names a reserved name', () => {
+  const r = check((t) => t.schema.required.push('skIcon'))
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.warnings, ['required lists the reserved name "skIcon", so every resource would fail validation'])
+})
+
+test('warning 6: x-sk-category on a field that is not a number', () => {
+  const r = check((t) => (t.schema.properties.vhfChannel = { type: 'string', 'x-sk-category': 'depth' }))
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.warnings, ['Field "vhfChannel": x-sk-category applies only to number fields'])
+  assert.deepEqual(check((t) => (t.schema.properties.vhfChannel = { type: 'integer', 'x-sk-category': 'depth' })).warnings, [])
+})
+
+test('warning 7: x-sk-category that is not a physical quantity', () => {
+  const r = check((t) => (t.schema.properties.vhfChannel = { type: 'number', 'x-sk-category': 'epoch' }))
+  assert.deepEqual(r.warnings, ['Field "vhfChannel": x-sk-category "epoch" is not a physical quantity'])
+})
+
 test('warning 4: icon matches none of icons', () => {
   const r = check((t) => (t.icon = 'fuel'))
   assert.deepEqual(r.errors, [])

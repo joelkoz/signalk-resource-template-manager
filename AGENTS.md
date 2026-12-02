@@ -47,7 +47,7 @@ npm install
 npm run build        # server → plugin/, web → public/
 npm run build:server # server only
 npm run build:web    # web only
-npm test             # build + compile shared/lib for Node + node --test
+npm test             # build server + type-check web + compile shared/lib + node --test
 ```
 
 `npm test` must pass on **Node 22 and 24** (the CI matrix). With nvm:

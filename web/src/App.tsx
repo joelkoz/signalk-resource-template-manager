@@ -12,10 +12,13 @@ import { usageMessage } from './components/usage'
 import { ServerData, ServerDataContext } from './context'
 import { exportListing } from './lib/importExport'
 import { slugify } from './lib/slug'
+import { usableListing } from './lib/templates'
 
 interface Listing {
   all: Record<string, api.StoredTemplate>
   own: Set<string>
+  /** Keys of listed templates too malformed to show (other providers' data). */
+  unusable: string[]
 }
 
 interface Editing {
@@ -37,7 +40,7 @@ function download(filename: string, data: unknown) {
 }
 
 export function App() {
-  const [listing, setListing] = useState<Listing>({ all: {}, own: new Set() })
+  const [listing, setListing] = useState<Listing>({ all: {}, own: new Set(), unusable: [] })
   const [loadError, setLoadError] = useState('')
   const [server, setServer] = useState<ServerData>({
     symbols: [],
@@ -52,7 +55,8 @@ export function App() {
   const reload = useCallback(async () => {
     try {
       const [all, own] = await Promise.all([api.listWaypointTemplates(), settle(api.listOwnWaypointTemplates())])
-      setListing({ all, own: new Set(Object.keys(own ?? {})) })
+      const { usable, unusable } = usableListing(all)
+      setListing({ all: usable, own: new Set(Object.keys(own ?? {})), unusable })
       setLoadError('')
     } catch (e) {
       setLoadError(
@@ -77,7 +81,11 @@ export function App() {
     () => Object.entries(listing.all).sort(([, a], [, b]) => String(a.name).localeCompare(String(b.name))),
     [listing.all]
   )
-  const allKeys = useMemo(() => new Set(Object.keys(listing.all)), [listing.all])
+  // Unusable keys still count, so a new template cannot take one of their ids.
+  const allKeys = useMemo(
+    () => new Set([...Object.keys(listing.all), ...listing.unusable]),
+    [listing.all, listing.unusable]
+  )
   const foreignKeys = useMemo(() => new Set([...allKeys].filter((k) => !listing.own.has(k))), [allKeys, listing.own])
 
   const open = (key: string) => {
@@ -113,6 +121,14 @@ export function App() {
   return (
     <ServerDataContext.Provider value={server}>
       {loadError && <p className="error banner" role="alert">{loadError}</p>}
+      {listing.unusable.length > 0 && (
+        <p className="warning banner">
+          {listing.unusable.length === 1
+            ? '1 template from another provider is malformed and is not shown: '
+            : `${listing.unusable.length} templates from other providers are malformed and are not shown: `}
+          {listing.unusable.join(', ')}
+        </p>
+      )}
       {notice && (
         <p className="error banner" role="alert">
           {notice} <button type="button" className="link" onClick={() => setNotice('')}>Dismiss</button>

@@ -3,7 +3,7 @@
 import { DragEvent, useRef, useState } from 'react'
 import { categoryLabel, categoryStatus, QuantityCategory } from '../../../src/shared/units'
 import { useServerData } from '../context'
-import { keyForLabel, keyWarning, newKeyError, uniqueKey } from '../lib/fieldKey'
+import { keyWarning, newKeyError } from '../lib/fieldKey'
 import {
   FieldModel,
   FieldRow,
@@ -11,9 +11,11 @@ import {
   KIND_LABELS,
   keyIsNew,
   keyLocked,
+  labelPatch,
   newRow,
   relockKey,
   rowError,
+  withKind,
   unlockedKeyWarning
 } from '../lib/fields'
 import { makeConverter } from '../lib/unitDisplay'
@@ -22,6 +24,8 @@ import { NumberInput } from './NumberInput'
 interface Props {
   model: FieldModel
   resourceType: string
+  /** Another provider's template: rows cannot be reordered. */
+  readOnly: boolean
   onChange: (m: FieldModel) => void
   /** Asks before a destructive change to a saved field; calls `go` to proceed. */
   confirmSavedChange: (what: 'delete' | 'kind', row: FieldRow, go: () => void) => void
@@ -40,7 +44,7 @@ function categoryText(value: string | undefined, categories: QuantityCategory[])
   return 'None'
 }
 
-export function FieldsPane({ model, resourceType, onChange, confirmSavedChange }: Props) {
+export function FieldsPane({ model, resourceType, readOnly, onChange, confirmSavedChange }: Props) {
   const [dragUid, setDragUid] = useState<string | null>(null)
   // The row just added: its Label box takes the focus.
   const [addedUid, setAddedUid] = useState<string | null>(null)
@@ -132,7 +136,7 @@ export function FieldsPane({ model, resourceType, onChange, confirmSavedChange }
             <div className="row-head">
               <span
                 className="handle"
-                draggable
+                draggable={!readOnly}
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move'
                   e.dataTransfer.setData('text/plain', row.key)
@@ -202,7 +206,7 @@ export function FieldsPane({ model, resourceType, onChange, confirmSavedChange }
                 resourceType={resourceType}
                 onChange={(patch) => update(row.uid, patch)}
                 onKindChange={(kind) => {
-                  const go = () => update(row.uid, { kind })
+                  const go = () => setRows(rows.map((r) => (r.uid === row.uid ? withKind(r, kind) : r)))
                   if (row.saved) confirmSavedChange('kind', row, go)
                   else go()
                 }}
@@ -272,12 +276,7 @@ function RowEditor({ row, autoFocus, onReplace, rows, resourceType, onChange, on
           id={id('title')}
           value={row.title}
           autoFocus={autoFocus}
-          onChange={(e) => {
-            const title = e.target.value
-            const patch: Partial<FieldRow> = { title }
-            if (!row.saved) patch.key = uniqueKey(keyForLabel(title), otherKeys)
-            onChange(patch)
-          }}
+          onChange={(e) => onChange(labelPatch(row, e.target.value, otherKeys))}
         />
       </label>
       <label className="field" htmlFor={id('key')}>
@@ -298,7 +297,7 @@ function RowEditor({ row, autoFocus, onReplace, rows, resourceType, onChange, on
               <LockIcon open={!locked} />
             </button>
           )}
-          <input id={id('key')} value={row.key} readOnly={locked} onChange={(e) => onChange({ key: e.target.value })} />
+          <input id={id('key')} value={row.key} readOnly={locked} onChange={(e) => onChange({ key: e.target.value, keyEdited: true })} />
         </span>
         {keyErr && <span className="error">{keyErr}</span>}
         {!keyErr && keyWarn && <span className="warning">{keyWarn}</span>}

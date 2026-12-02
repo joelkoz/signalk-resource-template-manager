@@ -197,6 +197,13 @@ Warnings:
 3. A `required` entry names a field the schema does not declare.
 4. `icon` is set, `icons` is set, and `icon` matches none of the `icons`
    entries (§7.6 glob rules).
+5. A `required` entry is a reserved name (#3407 §1.6: clients remove reserved
+   names before validating, so every resource would fail). Replaces warning 3
+   for that entry.
+6. A property has `x-sk-category` but its `type` is neither `number` nor
+   `integer`.
+7. A number property's `x-sk-category` is a non-quantity category
+   (`dateTime`, `epoch`, `unitless`, `boolean`).
 
 The validator is pure (no I/O) and shared by the server and the web app.
 
@@ -369,7 +376,10 @@ the kind), and last, on one line, **required** and **show in summary**:
   `field2`, … if taken) and puts the cursor in its Label.
 - Property name: derived from the label as camelCase of its ASCII letters and digits
   ("Minimum depth" → `minimumDepth`, "VHF channel" → `vhfChannel`) while the
-  field is unsaved; editable while unsaved. Once saved it no longer follows
+  field is unsaved, until the user types a property name (keys of a copied
+  template never follow the label); editable while unsaved. A Whole number
+  row shows the category its saved definition has (it keeps it but does not
+  author one). Once saved it no longer follows
   the label and is **locked**: a padlock button left of the input unlocks it
   for renaming. Clicking the padlock again locks it and restores the saved
   name. Saving locks every saved name again; the lock state is never stored. A typed key (on a new field, or a saved one the user renames) must
@@ -482,7 +492,8 @@ the focus out of the field being typed in.
   and accepts the value in the user's preferred unit for that category, with
   the unit symbol, and keeps the form data in the base unit — what a
   conforming client is expected to do. Fields with an unknown or
-  non-quantity category, or none, use the plain number widget.
+  non-quantity category, or none, and all Whole number fields (whose limits
+  the editor shows raw), use the plain number widget.
 - Below the form, a **waypoint card**: the default icon, the Name typed
   above (or "Sample waypoint"), the template name, and the summary line built
   from the `summary` fields' current form values (numbers in the user's
@@ -506,7 +517,11 @@ Two settings, matching the two template members (#3077 §1.3):
   (a picked list). One entry means *fixed*, several *constrained*; the UI
   explains the effect next to the control.
 - **Default icon** (`icon`): with *Only these*, a choice among the allowed
-  list's concrete entries; with *Any*, a free choice from the picker. The
+  list's concrete entries; with *Any*, a free choice from the picker. A
+  default that only a pattern allows (`icons: ["custom:poi_*"]`, `icon:
+  "custom:poi_marina"`, valid per #3077 §1.3) is kept, shown selected, and
+  does not block saving; "Pick at least one allowed icon" applies only to an
+  empty list. The
   editor requires a default icon before save: it is what a template-unaware
   client draws (written to `skIcon` by providers of structured waypoints).
 

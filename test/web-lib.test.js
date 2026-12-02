@@ -7,10 +7,11 @@ const { makeConverter, displayNumber, formatForDisplay } = require(L + 'unitDisp
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
-const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey } = require(L + 'fields.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, withKind, labelPatch } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
-const { copyTemplate, blankTemplate } = require(L + 'templates.js')
+const { copyTemplate, blankTemplate, templateShapeError, usableListing } = require(L + 'templates.js')
+const { isDirty } = require(L + 'editorState.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
 
 // ---- formula -------------------------------------------------------------
@@ -397,8 +398,16 @@ test('icons: default-icon rules', () => {
   assert.equal(m.icon, '')
   m = icons.setDefault(m, 'fuel')
   assert.deepEqual(icons.iconErrors(m), [])
+  // a default allowed only by a pattern is valid (#3077 §1.3) and offered as a choice
   const onlyPatterns = icons.iconsFromTemplate({ icon: 'custom:poi_a', icons: ['custom:poi_*'] })
-  assert.ok(icons.iconErrors(onlyPatterns).length > 0)
+  assert.deepEqual(icons.iconErrors(onlyPatterns), [])
+  assert.deepEqual(icons.defaultChoices(onlyPatterns), ['custom:poi_a'])
+  // a default no entry matches is still an error
+  const unmatched = icons.iconsFromTemplate({ icon: 'custom:dock', icons: ['custom:poi_*'] })
+  assert.deepEqual(icons.iconErrors(unmatched), ['The default icon must be one of the allowed icons'])
+  assert.deepEqual(icons.defaultChoices(unmatched), [])
+  // no entries at all with "Only these"
+  assert.ok(icons.iconErrors(icons.iconsFromTemplate({ icon: 'x', icons: [] })).includes('Pick at least one allowed icon'))
 })
 
 test('icons: preferred alias for a picked symbol', () => {
@@ -456,4 +465,72 @@ test('copy takes every member except id, name and metadata', () => {
   assert.deepEqual(blankTemplate('Dive site', 'custom:dive-site'), {
     resourceType: 'waypoints', id: 'custom:dive-site', name: 'Dive site', schema: { type: 'object', properties: {} }
   })
+})
+
+// ---- editor state --------------------------------------------------------
+test('editorState: JSON-tab edits make the editor dirty; reformatting does not', () => {
+  const saved = JSON.stringify({ a: 1, b: [1, 2] }, null, 2)
+  const base = { working: saved, lastSaved: saved }
+  assert.equal(isDirty({ ...base, tab: 'form', jsonText: '' }), false)
+  // JSON tab just opened: text equals the working template
+  assert.equal(isDirty({ ...base, tab: 'json', jsonText: saved }), false)
+  // same content, different formatting
+  assert.equal(isDirty({ ...base, tab: 'json', jsonText: '{"a":1,"b":[1,2]}' }), false)
+  // an added member
+  assert.equal(isDirty({ ...base, tab: 'json', jsonText: '{"a":1,"b":[1,2],"c":3}' }), true)
+  // text that does not parse is an unsaved edit
+  assert.equal(isDirty({ ...base, tab: 'json', jsonText: '{"a":1,' }), true)
+  // a form change shows on either tab
+  const changed = JSON.stringify({ a: 2, b: [1, 2] }, null, 2)
+  assert.equal(isDirty({ tab: 'form', working: changed, lastSaved: saved, jsonText: '' }), true)
+  assert.equal(isDirty({ tab: 'json', working: changed, lastSaved: saved, jsonText: changed }), true)
+  // never saved
+  assert.equal(isDirty({ tab: 'form', working: saved, lastSaved: '', jsonText: '' }), true)
+})
+
+test('templates: shape check guards untrusted listings and JSON', () => {
+  const ok = { resourceType: 'waypoints', id: 'x:y', name: 'Y', schema: { type: 'object' } }
+  assert.equal(templateShapeError(ok), null)
+  assert.match(templateShapeError(null), /not a JSON object/)
+  assert.match(templateShapeError({ ...ok, schema: undefined }), /schema/)
+  assert.match(templateShapeError({ ...ok, name: 3 }), /name/)
+  assert.match(templateShapeError({ ...ok, summary: 'x' }), /summary/)
+  assert.match(templateShapeError({ ...ok, icon: 7 }), /icon/)
+  assert.match(templateShapeError({ ...ok, icons: 'a' }), /icons/)
+  assert.match(templateShapeError({ ...ok, schema: { properties: [] } }), /properties/)
+  assert.match(templateShapeError({ ...ok, schema: { required: 'a' } }), /required/)
+  const { usable, unusable } = usableListing({ 'waypoints:x:y': ok, 'waypoints:bad': null, 'waypoints:b2': { ...ok, schema: 1 } })
+  assert.deepEqual(Object.keys(usable), ['waypoints:x:y'])
+  assert.deepEqual(unusable, ['waypoints:bad', 'waypoints:b2'])
+})
+
+test('fields: a typed key stops following the label; template keys never follow it', () => {
+  const r = newRow('', [])
+  assert.deepEqual(labelPatch(r, 'Max draft', new Set()), { title: 'Max draft', key: 'maxDraft' })
+  const typed = { ...r, key: 'draft', keyEdited: true }
+  assert.deepEqual(labelPatch(typed, 'Max draft', new Set()), { title: 'Max draft' })
+  const copied = fieldsFromTemplate(sample(), false).rows[0]
+  assert.equal(copied.keyEdited, true)
+  assert.deepEqual(labelPatch(copied, 'Anything', new Set()), { title: 'Anything' })
+})
+
+test('fields: switching to Whole number shows the category that will be written', () => {
+  // a new row set to Number + depth, then Whole number: integer does not author a category
+  const r = { ...newRow('Depth', []), kind: 'number', category: 'depth' }
+  assert.equal(withKind(r, 'integer').category, undefined)
+  // a saved integer row with a category keeps it
+  const t = { ...sample(), schema: { type: 'object', properties: { n: { type: 'integer', 'x-sk-category': 'depth' } } } }
+  const saved = fieldsFromTemplate(t).rows[0]
+  const viaNumber = withKind({ ...withKind(saved, 'number'), category: undefined }, 'integer')
+  assert.equal(viaNumber.category, 'depth')
+  assert.deepEqual(applyFields(t, { ...fieldsFromTemplate(t), rows: [viaNumber] }).schema.properties.n, t.schema.properties.n)
+  assert.equal(withKind(r, 'text').kind, 'text')
+})
+
+test('fields: a property named __proto__ survives a form save', () => {
+  const t = JSON.parse('{"resourceType":"waypoints","id":"custom:p","name":"P","schema":{"type":"object","properties":{"__proto__":{"type":"string","title":"Odd"},"b":{"type":"number"}}}}')
+  const out = applyFields(t, fieldsFromTemplate(t))
+  assert.deepEqual(Object.keys(out.schema.properties), ['__proto__', 'b'])
+  assert.equal(Object.getPrototypeOf(out.schema.properties), Object.prototype)
+  assert.equal(JSON.stringify(out), JSON.stringify(t))
 })

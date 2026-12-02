@@ -13,7 +13,7 @@ interface Props {
 
 export function IconsSection({ model, onChange }: Props) {
   const [picker, setPicker] = useState<'add' | 'default' | null>(null)
-  const concrete = M.concreteEntries(model)
+  const choices = M.defaultChoices(model)
   const anyAllowed = M.canChooseAny(model)
   const effect =
     model.mode === 'any'
@@ -75,11 +75,11 @@ export function IconsSection({ model, onChange }: Props) {
         <span className="label">Default icon (required)</span>
         <p className="hint">What a chartplotter that does not know this template draws.</p>
         {model.mode === 'only' ? (
-          concrete.length === 0 ? (
+          choices.length === 0 ? (
             <p className="muted">Add an allowed icon first.</p>
           ) : (
             <div className="icon-row" role="radiogroup" aria-label="Default icon">
-              {concrete.map((ref) => (
+              {choices.map((ref) => (
                 <button
                   type="button"
                   key={ref}

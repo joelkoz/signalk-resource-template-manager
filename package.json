@@ -11,7 +11,7 @@
     "watch:server": "tsc -p tsconfig.json -w",
     "typecheck:web": "tsc -p web/tsconfig.json",
     "clean": "rm -rf plugin public .test-build",
-    "test": "npm run build:server && tsc -p tsconfig.test.json && node --test test/*.test.js",
+    "test": "npm run build:server && npm run typecheck:web && tsc -p tsconfig.test.json && node --test test/*.test.js",
     "prepare": "npm run build 1>&2"
   },
   "keywords": [

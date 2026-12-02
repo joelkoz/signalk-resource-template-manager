@@ -52,8 +52,9 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error?: strin
 function uiSchemaFor(template: Template, server: ServerData): UiSchema {
   const ui: UiSchema = { 'ui:submitButtonOptions': { norender: true } }
   for (const [key, prop] of Object.entries(template.schema.properties ?? {})) {
-    const typed = prop?.type === 'number' || prop?.type === 'integer'
-    if (typed && categoryStatus(prop[CATEGORY_KEYWORD], server.categories).kind === 'known') {
+    // Number fields only: a whole-number field shows its limits raw in the
+    // editor, and a converted value would rarely be a whole number.
+    if (prop?.type === 'number' && categoryStatus(prop[CATEGORY_KEYWORD], server.categories).kind === 'known') {
       ui[key] = { 'ui:widget': UnitWidget }
     }
   }

@@ -10,6 +10,8 @@ import { ApiError, saveTemplate } from '../api'
 import { newKeyError } from '../lib/fieldKey'
 import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, keyIsNew, renameWarning, rowError } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
+import { isDirty } from '../lib/editorState'
+import { templateShapeError } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
 import { FieldsPane } from './FieldsPane'
@@ -81,11 +83,8 @@ function previewFromJson(text: string): Template | string {
   } catch {
     return 'The JSON is not valid, so there is nothing to preview.'
   }
-  const t = parsed as Template
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || typeof t.schema !== 'object' || t.schema === null) {
-    return 'The JSON has no schema object to preview.'
-  }
-  return t
+  const problem = templateShapeError(parsed)
+  return problem ? `Nothing to preview: ${problem}.` : (parsed as Template)
 }
 
 const pretty = (t: Template) => JSON.stringify(stripMeta(t), null, 2)
@@ -95,7 +94,8 @@ export function Editor(props: EditorProps) {
   const [state, setState] = useState(() => stateFrom(stripMeta(props.template) as Template, props.saved))
   const [lastSaved, setLastSaved] = useState(() => (props.saved ? pretty(props.template) : ''))
   const [tab, setTab] = useState<'form' | 'json'>(props.readOnly ? 'json' : 'form')
-  const [jsonText, setJsonText] = useState('')
+  // A read-only template opens on the JSON tab, so its text is there from the start.
+  const [jsonText, setJsonText] = useState(() => (props.readOnly ? pretty(props.template) : ''))
   const [jsonErrors, setJsonErrors] = useState<string[]>([])
   const [saveError, setSaveError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -107,7 +107,7 @@ export function Editor(props: EditorProps) {
   const id = saved ? state.base.id : draftId(state.idDraft)
   const key = joinKey(state.base.resourceType, id)
   const working = useMemo(() => compose(state, id), [state, id])
-  const dirty = pretty(working) !== lastSaved
+  const dirty = isDirty({ tab, working: pretty(working), jsonText, lastSaved })
 
   useEffect(() => {
     if (!dirty || props.readOnly) return
@@ -183,13 +183,17 @@ export function Editor(props: EditorProps) {
       setJsonErrors([`Not valid JSON: ${(e as Error).message}`])
       return null
     }
-    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      setJsonErrors(['The template must be a JSON object'])
+    const shape = templateShapeError(parsed)
+    if (shape) {
+      setJsonErrors([`Not a usable template: ${shape}`])
       return null
     }
     const t = stripMeta(parsed as Record<string, unknown>) as Template
     const errors: string[] = []
-    if (saved && (t.id !== state.base.id || t.resourceType !== state.base.resourceType)) {
+    if (t.resourceType !== state.base.resourceType) {
+      errors.push(`resourceType is fixed to ${state.base.resourceType}`)
+    }
+    if (saved && t.id !== state.base.id) {
       errors.push('id is locked; use New → Start from')
     }
     const tKey = typeof t.resourceType === 'string' && typeof t.id === 'string' ? joinKey(t.resourceType, t.id) : ''
@@ -369,6 +373,7 @@ export function Editor(props: EditorProps) {
               <FieldsPane
                 model={state.fields}
                 resourceType={state.base.resourceType}
+                readOnly={props.readOnly}
                 onChange={(fields) => setState({ ...state, fields })}
                 confirmSavedChange={(what, row, go) => (saved ? confirmSavedChange(what, row, go) : go())}
               />

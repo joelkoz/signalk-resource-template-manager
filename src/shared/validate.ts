@@ -4,6 +4,7 @@
 import { globMatch } from './glob'
 import { idError, joinKey, resourceTypeError } from './key'
 import { ValidationResult } from './types'
+import { CATEGORY_KEYWORD, NON_QUANTITY_CATEGORIES } from './units'
 
 const RESERVED_PREFIX = /^sk[A-Z]/
 const ROOT_METADATA = new Set(['name', 'description', 'type'])
@@ -78,6 +79,15 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
               `Field "${p}" shadows the resource's own ${p}; keep ${p} at the resource root`
             )
           }
+          const prop = (schema.properties as Record<string, unknown>)[p]
+          if (isObject(prop) && prop[CATEGORY_KEYWORD] !== undefined) {
+            const category = String(prop[CATEGORY_KEYWORD])
+            if (prop.type !== 'number' && prop.type !== 'integer') {
+              warnings.push(`Field "${p}": ${CATEGORY_KEYWORD} applies only to number fields`)
+            } else if (NON_QUANTITY_CATEGORIES.has(category)) {
+              warnings.push(`Field "${p}": ${CATEGORY_KEYWORD} "${category}" is not a physical quantity`)
+            }
+          }
         }
       }
     }
@@ -90,8 +100,13 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
       if (!isStringArray(schema.required)) {
         errors.push('schema.required must be an array of strings')
       } else {
+        const rt = typeof resourceType === 'string' ? resourceType : ''
         for (const r of schema.required) {
-          if (!propertyNames.includes(r)) {
+          if (isReservedName(r, rt)) {
+            // Clients remove reserved names before validating (#3407 §1.6),
+            // so a required reserved name fails every resource.
+            warnings.push(`required lists the reserved name "${r}", so every resource would fail validation`)
+          } else if (!propertyNames.includes(r)) {
             warnings.push(`required lists "${r}", which the schema does not declare`)
           }
         }
