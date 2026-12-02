@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Resource Template Manager</title>
+  <rect width="256" height="256" rx="48" fill="#1565c0"/>
+  <!-- Centred as a group: the pin overhangs the form's lower-right corner. -->
+  <g transform="translate(-11 -8)">
+    <!-- the template: a form with labelled fields -->
+    <rect x="48" y="40" width="132" height="168" rx="14" fill="#ffffff"/>
+    <rect x="68" y="62" width="44" height="10" rx="5" fill="#1565c0"/>
+    <rect x="68" y="80" width="92" height="22" rx="5" fill="none" stroke="#1565c0" stroke-width="6"/>
+    <rect x="68" y="116" width="36" height="10" rx="5" fill="#1565c0"/>
+    <rect x="68" y="134" width="92" height="22" rx="5" fill="none" stroke="#1565c0" stroke-width="6"/>
+    <!-- the waypoint it describes: a red map pin, ringed in the tile colour -->
+    <path d="M184 120c-23 0-41 18-41 41 0 30 41 67 41 67s41-37 41-67c0-23-18-41-41-41z"
+          fill="#e53935" stroke="#1565c0" stroke-width="10" stroke-linejoin="round"/>
+    <circle cx="184" cy="161" r="14" fill="#ffffff"/>
+  </g>
+</svg>

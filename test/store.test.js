@@ -1,0 +1,110 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const crypto = require('node:crypto')
+const { TemplateStore, fileNameFor } = require('../plugin/store.js')
+
+function tmpDir() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), 'rtm-store-'))
+}
+const tpl = (id, extra = {}) => ({
+  resourceType: 'waypoints', id, name: id, schema: { type: 'object' }, ...extra
+})
+
+test('file names are the hex SHA-256 of the key', () => {
+  const key = 'waypoints:custom:marina'
+  const hex = crypto.createHash('sha256').update(key, 'utf8').digest('hex')
+  assert.equal(fileNameFor(key), `${hex}.json`)
+  assert.match(fileNameFor(key), /^[0-9a-f]{64}\.json$/)
+})
+
+test('keys differing only in case map to different files', () => {
+  assert.notEqual(fileNameFor('waypoints:custom:Marina'), fileNameFor('waypoints:custom:marina'))
+})
+
+test('put, get, list, delete', () => {
+  const dir = tmpDir()
+  const s = new TemplateStore(dir)
+  s.put('waypoints:custom:a', tpl('custom:a'))
+  s.put('waypoints:custom:A', tpl('custom:A'))
+  assert.equal(s.list().length, 2)
+  assert.equal(s.get('waypoints:custom:a').template.id, 'custom:a')
+  assert.equal(fs.readdirSync(path.join(dir, 'templates')).length, 2)
+  assert.equal(s.delete('waypoints:custom:a'), true)
+  assert.equal(s.delete('waypoints:custom:a'), false)
+  assert.equal(s.get('waypoints:custom:a'), undefined)
+  assert.equal(fs.readdirSync(path.join(dir, 'templates')).length, 1)
+})
+
+test('stored file holds key, timestamp and template', () => {
+  const dir = tmpDir()
+  const s = new TemplateStore(dir)
+  s.put('waypoints:custom:a', tpl('custom:a'))
+  const file = path.join(dir, 'templates', fileNameFor('waypoints:custom:a'))
+  const content = JSON.parse(fs.readFileSync(file, 'utf8'))
+  assert.equal(content.key, 'waypoints:custom:a')
+  assert.ok(!Number.isNaN(Date.parse(content.timestamp)))
+  assert.deepEqual(content.template, tpl('custom:a'))
+})
+
+test('timestamp changes on replace', () => {
+  const s = new TemplateStore(tmpDir())
+  const first = s.put('waypoints:custom:a', tpl('custom:a')).timestamp
+  const second = s.put('waypoints:custom:a', tpl('custom:a', { description: 'x' })).timestamp
+  assert.ok(Date.parse(second) > Date.parse(first))
+})
+
+test('reload from disk reproduces the same listing', () => {
+  const dir = tmpDir()
+  const s = new TemplateStore(dir)
+  s.put('waypoints:custom:a', tpl('custom:a', { views: { x: 1 } }))
+  s.put('notes:custom:b', { ...tpl('custom:b'), resourceType: 'notes' })
+  const again = new TemplateStore(dir)
+  assert.deepEqual(again.list(), s.list())
+})
+
+test('corrupt and mismatched files are skipped and left on disk', () => {
+  const dir = tmpDir()
+  const s = new TemplateStore(dir)
+  s.put('waypoints:custom:a', tpl('custom:a'))
+  const tdir = path.join(dir, 'templates')
+  fs.writeFileSync(path.join(tdir, 'corrupt.json'), '{not json')
+  fs.writeFileSync(
+    path.join(tdir, fileNameFor('waypoints:custom:x')),
+    JSON.stringify({ key: 'waypoints:custom:y', timestamp: new Date().toISOString(), template: tpl('custom:y') })
+  )
+  fs.writeFileSync(path.join(tdir, `${'0'.repeat(64)}.json`), JSON.stringify({ nope: true }))
+  const errors = []
+  const again = new TemplateStore(dir, (m) => errors.push(m))
+  assert.equal(again.list().length, 1)
+  assert.equal(errors.length, 3)
+  assert.equal(fs.readdirSync(tdir).length, 4)
+})
+
+test('a failed write leaves no partial file and the old template intact', () => {
+  const dir = tmpDir()
+  const s = new TemplateStore(dir)
+  const before = s.put('waypoints:custom:a', tpl('custom:a'))
+  const failing = new TemplateStore(dir, undefined, {
+    writeFileSync: (file, data) => {
+      fs.writeFileSync(file, String(data).slice(0, 5))
+      throw new Error('disk full')
+    }
+  })
+  assert.throws(() => failing.put('waypoints:custom:a', tpl('custom:a', { description: 'new' })), /disk full/)
+  const tdir = path.join(dir, 'templates')
+  assert.deepEqual(fs.readdirSync(tdir), [fileNameFor('waypoints:custom:a')])
+  assert.deepEqual(failing.get('waypoints:custom:a'), before)
+  assert.deepEqual(new TemplateStore(dir).get('waypoints:custom:a'), before)
+})
+
+test('a stored template is a copy, not the caller object', () => {
+  const s = new TemplateStore(tmpDir())
+  const t = tpl('custom:a')
+  s.put('waypoints:custom:a', t)
+  t.name = 'changed'
+  assert.equal(s.get('waypoints:custom:a').template.name, 'custom:a')
+})

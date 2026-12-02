@@ -1,0 +1,126 @@
+// One JSON file per template under <dataDir>/templates/, named by the SHA-256
+// of the resource key: keys contain ":" (invalid on Windows) and are
+// case-sensitive (they would collide on case-insensitive file systems).
+// Everything is loaded at start and served from memory.
+
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { Template } from './shared/types'
+
+export interface StoredTemplate {
+  key: string
+  timestamp: string
+  template: Template
+}
+
+/** The file-system calls a write makes; replaceable in tests. */
+export interface WriteOps {
+  writeFileSync: (file: string, data: string) => void
+  renameSync: (from: string, to: string) => void
+}
+
+const defaultOps: WriteOps = {
+  writeFileSync: (file, data) => fs.writeFileSync(file, data, 'utf8'),
+  renameSync: (from, to) => fs.renameSync(from, to)
+}
+
+export function fileNameFor(key: string): string {
+  return `${crypto.createHash('sha256').update(key, 'utf8').digest('hex')}.json`
+}
+
+function isStoredTemplate(v: unknown): v is StoredTemplate {
+  if (typeof v !== 'object' || v === null) return false
+  const s = v as Record<string, unknown>
+  return (
+    typeof s.key === 'string' &&
+    typeof s.timestamp === 'string' &&
+    typeof s.template === 'object' &&
+    s.template !== null &&
+    !Array.isArray(s.template)
+  )
+}
+
+export class TemplateStore {
+  private readonly dir: string
+  private readonly entries = new Map<string, StoredTemplate>()
+  private readonly ops: WriteOps
+
+  constructor(
+    dataDir: string,
+    onError: (message: string) => void = () => {},
+    ops: Partial<WriteOps> = {}
+  ) {
+    this.dir = path.join(dataDir, 'templates')
+    this.ops = { ...defaultOps, ...ops }
+    fs.mkdirSync(this.dir, { recursive: true })
+    this.load(onError)
+  }
+
+  private load(onError: (message: string) => void): void {
+    for (const name of fs.readdirSync(this.dir).sort()) {
+      if (!name.endsWith('.json')) continue
+      const file = path.join(this.dir, name)
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+      } catch (e) {
+        onError(`skipping ${name}: ${(e as Error).message}`)
+        continue
+      }
+      if (!isStoredTemplate(parsed)) {
+        onError(`skipping ${name}: not a stored template`)
+        continue
+      }
+      if (fileNameFor(parsed.key) !== name) {
+        onError(`skipping ${name}: its key "${parsed.key}" does not match the file name`)
+        continue
+      }
+      this.entries.set(parsed.key, parsed)
+    }
+  }
+
+  list(): StoredTemplate[] {
+    return [...this.entries.values()].map((e) => structuredClone(e))
+  }
+
+  get(key: string): StoredTemplate | undefined {
+    const e = this.entries.get(key)
+    return e ? structuredClone(e) : undefined
+  }
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  /** Creates or replaces a template; the timestamp always moves forward. */
+  put(key: string, template: Template): StoredTemplate {
+    const previous = this.entries.get(key)
+    let now = Date.now()
+    if (previous) now = Math.max(now, Date.parse(previous.timestamp) + 1)
+    const entry: StoredTemplate = {
+      key,
+      timestamp: new Date(now).toISOString(),
+      template: structuredClone(template)
+    }
+    const final = path.join(this.dir, fileNameFor(key))
+    const tmp = `${final}.${process.pid}.${crypto.randomUUID()}.tmp`
+    try {
+      this.ops.writeFileSync(tmp, JSON.stringify(entry, null, 2))
+      this.ops.renameSync(tmp, final)
+    } catch (e) {
+      fs.rmSync(tmp, { force: true })
+      throw e
+    }
+    this.entries.set(key, entry)
+    return structuredClone(entry)
+  }
+
+  /** Removes a template; false when the key is unknown. */
+  delete(key: string): boolean {
+    if (!this.entries.has(key)) return false
+    fs.rmSync(path.join(this.dir, fileNameFor(key)), { force: true })
+    this.entries.delete(key)
+    return true
+  }
+}

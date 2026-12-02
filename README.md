@@ -1,0 +1,50 @@
+# Resource Template Manager
+
+Define your own kinds of waypoint — *Marina*, *Anchorage*, *Dive site*, *Fuel
+dock* — each with its own fields, and use them in any Signal K chartplotter
+that supports resource templates.
+
+A **template** names a set of typed fields (text, a choice list, a number with
+units, a whole number, yes/no) and the icons a waypoint of that kind may use.
+A waypoint that uses the template carries those fields, so the data is
+structured — a marina's diesel availability and minimum depth, not a paragraph
+of free text.
+
+This plugin stores your templates on your Signal K server and gives you an
+editor for them. It does not store the waypoints themselves; your chartplotter
+does that as usual.
+
+## Features
+
+- Create a template from scratch, or start from a copy of an existing one.
+- Fields: Text, Choice, Number (with a unit such as depth or speed), Whole
+  number, Yes/No — with labels, descriptions, required flags and limits.
+- Limits are shown in your own units (Signal K Unit Preferences).
+- Pick a default icon and the icons a waypoint of this kind may use, from the
+  standard chart icons or your own symbols.
+- A live preview of the form your chartplotter will show.
+- Import and export templates as JSON files.
+- Works on a phone or tablet as well as a desktop browser.
+
+## Using it
+
+After installing, open **Resource Template Manager** from the Signal K
+**Webapps** page. You need to be logged in as a user who can write resources.
+
+## Standards
+
+The plugin implements the Structured Resources proposal
+([SignalK/signalk-server#3407](https://github.com/SignalK/signalk-server/issues/3407))
+and its waypoint profile
+([SignalK/signalk-server#3077](https://github.com/SignalK/signalk-server/issues/3077)).
+Templates are published at `/signalk/v2/api/resources/templates`, so any
+client can read them.
+
+## Attribution
+
+The built-in icon previews are copied from
+[Freeboard-SK](https://github.com/SignalK/freeboard-sk) (Apache-2.0).
+
+## License
+
+Apache-2.0

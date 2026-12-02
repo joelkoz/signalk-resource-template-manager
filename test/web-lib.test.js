@@ -1,0 +1,459 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const L = '../.test-build/web/src/lib/'
+const { compileFormula } = require(L + 'formula.js')
+const { makeConverter, displayNumber, formatForDisplay } = require(L + 'unitDisplay.js')
+const { slugify } = require(L + 'slug.js')
+const T = require(L + 'templateId.js')
+const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey } = require(L + 'fields.js')
+const icons = require(L + 'icons.js')
+const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
+const { copyTemplate, blankTemplate } = require(L + 'templates.js')
+const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
+
+// ---- formula -------------------------------------------------------------
+test('formula: shipped arithmetic formulas', () => {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-9 * Math.max(1, Math.abs(b)), `${a} vs ${b}`)
+  near(compileFormula('value * 3.28084')(1), 3.28084)
+  near(compileFormula('value / 1852')(1852), 1)
+  near(compileFormula('(value - 273.15) * 9/5 + 32')(273.15), 32)
+  near(compileFormula('(value - 32) * 5/9 + 273.15')(212), 373.15)
+  near(compileFormula('value - 273.15')(300), 26.85)
+  near(compileFormula('(value / 0.836)^(2/3)')(0.836 * 8), 4)
+  near(compileFormula('0.836 * value^1.5')(4), 0.836 * 8)
+  near(compileFormula('value / 3.1688764615412793e-9')(3.1688764615412793e-9), 1)
+  near(compileFormula('value / 6.0221412901167415e+26')(6.0221412901167415e+26), 1)
+  near(compileFormula('value')(7), 7)
+  near(compileFormula('-value')(7), -7)
+  near(compileFormula('-2^2')(0), -4)
+  near(compileFormula('2^3^2')(0), 512)
+})
+
+test('formula: non-arithmetic input is refused', () => {
+  for (const src of [
+    'formatDurationHMS(value)', 'x * 2', 'value * Math.PI', 'alert(1)', 'value;1',
+    'constructor', 'value * (2', 'value 2', '', '1 +', 'value.toString()', '[1]', '`1`', '1 ** 2'
+  ]) {
+    assert.equal(compileFormula(src), null, src)
+  }
+})
+
+// ---- unit display --------------------------------------------------------
+const cats = quantityCategories(
+  { categoryToBaseUnit: { depth: 'm', distance: 'm', temperature: 'K', time: 's', boolean: 'bool' },
+    coreCategories: ['depth', 'distance', 'temperature', 'time', 'boolean'] },
+  { Memory: 'MB' }
+)
+const active = {
+  categories: {
+    depth: { baseUnit: 'm', targetUnit: 'foot', formula: 'value / 0.3048', inverseFormula: 'value * 0.3048', symbol: 'ft' },
+    temperature: { baseUnit: 'K', targetUnit: 'F', formula: '(value - 273.15) * 9/5 + 32', inverseFormula: '(value - 32) * 5/9 + 273.15', symbol: '°F' },
+    time: { baseUnit: 's', targetUnit: 'HH:MM:SS', formula: 'formatDurationHMS(value)', inverseFormula: 'value', symbol: '' }
+  }
+}
+
+test('unit display: base unit <-> preferred round trip', () => {
+  const depth = makeConverter(categoryStatus('depth', cats), active)
+  assert.equal(depth.symbol, 'ft')
+  assert.equal(depth.converted, true)
+  assert.equal(displayNumber(depth.toDisplay(3.048)), 10)
+  assert.equal(displayNumber(depth.fromDisplay(depth.toDisplay(3.048))), 3.048)
+  const temp = makeConverter(categoryStatus('temperature', cats), active)
+  assert.equal(displayNumber(temp.toDisplay(273.15)), 32)
+  assert.equal(displayNumber(temp.fromDisplay(212)), 373.15)
+})
+
+test('unit display: shown values use 6 significant digits', () => {
+  assert.equal(formatForDisplay(6.561679790026247), 6.56168)
+  assert.equal(formatForDisplay(98.42519685039369), 98.4252)
+  assert.equal(formatForDisplay(3.048), 3.048)
+})
+
+test('unit display: base unit when preferences are missing or unusable', () => {
+  for (const prefs of [undefined, null, {}, { categories: {} }]) {
+    const c = makeConverter(categoryStatus('distance', cats), prefs)
+    assert.equal(c.symbol, 'm')
+    assert.equal(c.converted, false)
+    assert.equal(c.toDisplay(5), 5)
+  }
+  const time = makeConverter(categoryStatus('time', cats), active)
+  assert.equal(time.symbol, 's')
+  assert.equal(time.converted, false)
+  const memory = makeConverter(categoryStatus('Memory', cats), active)
+  assert.equal(memory.symbol, 'MB')
+})
+
+test('unit display: raw stored units for unknown, non-quantity and none', () => {
+  for (const v of ['wibble', 'boolean', undefined]) {
+    const c = makeConverter(categoryStatus(v, cats), active)
+    assert.equal(c.symbol, '')
+    assert.equal(c.converted, false)
+    assert.equal(c.fromDisplay(4), 4)
+  }
+})
+
+// ---- slug / keys ---------------------------------------------------------
+test('slug: name to id part', () => {
+  assert.equal(slugify('Marina'), 'marina')
+  assert.equal(slugify('  Dive site #2 '), 'dive-site-2')
+  assert.equal(slugify('Café / Bar'), 'cafe-bar')
+  assert.equal(slugify('Ærø--Havn'), 'r-havn')
+  assert.equal(slugify('!!!'), '')
+  assert.equal(slugify(''), '')
+})
+
+test('templateId: namespace defaults to custom, id follows the name until typed', () => {
+  let d = T.draftForName('')
+  assert.equal(d.namespace, 'custom')
+  d = T.renamed(d, 'Dive site')
+  assert.equal(T.draftId(d), 'custom:dive-site')
+  d = { ...d, namespace: 'acme' }
+  assert.equal(T.draftId(T.renamed(d, 'Dive spot')), 'acme:dive-spot')
+  d = { ...d, local: 'wreck', localEdited: true }
+  assert.equal(T.draftId(T.renamed(d, 'Anything')), 'acme:wreck')
+  assert.equal(T.draftError(d), null)
+})
+
+test('templateId: draft from an existing id', () => {
+  assert.deepEqual(T.draftFromId('acme:dive-site', 'Dive site'), { namespace: 'acme', local: 'dive-site', localEdited: false })
+  assert.deepEqual(T.draftFromId('custom:x', 'Dive site'), { namespace: 'custom', local: 'x', localEdited: true })
+  assert.equal(T.draftFromId('pob', 'POB').namespace, '')
+  assert.equal(T.draftError(T.draftFromId('pob', 'POB')), 'Enter a namespace')
+})
+
+test('templateId: errors', () => {
+  const ok = { namespace: 'my_org-2', local: 'Marina.v2', localEdited: true }
+  assert.equal(T.draftError(ok), null)
+  assert.match(T.draftError({ ...ok, namespace: 'my org' }), /namespace/)
+  assert.match(T.draftError({ ...ok, namespace: 'a.b' }), /namespace/)
+  for (const local of ['a b', 'a:b', 'a/b', 'a\\b']) assert.match(T.draftError({ ...ok, local }), /must not contain/)
+  assert.equal(T.draftError({ ...ok, local: '' }), 'Enter an id')
+  assert.match(T.draftError({ ...ok, local: '', localEdited: false }), /template name needs/)
+})
+
+test('fieldKey: label to key', () => {
+  assert.equal(keyForLabel('Minimum depth'), 'minimumDepth')
+  assert.equal(keyForLabel('VHF channel'), 'vhfChannel')
+  assert.equal(keyForLabel('Fuel: diesel?'), 'fuelDiesel')
+  assert.equal(keyForLabel('Café bar'), 'cafeBar')
+  assert.equal(keyForLabel('2nd berth'), 'field2ndBerth')
+  assert.equal(keyForLabel(''), 'field')
+  assert.equal(keyForLabel('Sky'), 'sky')
+})
+
+test('fieldKey: collisions and checks', () => {
+  assert.equal(uniqueKey('depth', new Set()), 'depth')
+  assert.equal(uniqueKey('depth', new Set(['depth', 'depth2'])), 'depth3')
+  assert.equal(newKeyError('depth', new Set(), 'waypoints'), null)
+  assert.notEqual(newKeyError('depth', new Set(['depth']), 'waypoints'), null)
+  for (const bad of ['', '1a', 'a b', 'a-b', 'a:b', 'skIcon', 'readOnly']) {
+    assert.notEqual(newKeyError(bad, new Set(), 'waypoints'), null, bad)
+  }
+  assert.notEqual(newKeyError('coordinatesMeta', new Set(), 'routes'), null)
+  assert.equal(keyWarning('name') !== null && keyWarning('type') !== null, true)
+  assert.equal(keyWarning('depth'), null)
+})
+
+// ---- fields --------------------------------------------------------------
+function sample() {
+  return {
+    resourceType: 'waypoints', id: 'custom:marina', name: 'Marina',
+    schema: {
+      $schema: 'x', title: 'T',
+      type: 'object',
+      properties: {
+        notes: { type: 'string', title: 'Notes', maxLength: 100, pattern: '^a', default: 'a', 'x-z': 1 },
+        fuel: { type: 'string', title: 'Fuel', enum: ['none', 'diesel'] },
+        minDepth: { title: 'Min depth', type: 'number', 'x-sk-category': 'depth', minimum: 0, examples: [1] },
+        weird: { type: 'number', 'x-sk-category': 'wibble', maximum: 5 },
+        slips: { type: 'integer', minimum: 0, 'x-sk-category': 'dataSize' },
+        open: { type: 'boolean' },
+        'seamark:harbour:category': { type: 'string' },
+        nested: { type: 'object', properties: { a: { type: 'string' } } },
+        list: { type: 'array', items: { type: 'string' } },
+        ro: { type: 'string', readOnly: true },
+        when: { type: 'string', format: 'date-time' },
+        multi: { type: ['string', 'null'] },
+        nums: { type: 'string', enum: [1, 2] }
+      },
+      required: ['fuel', 'ghost', 'notes']
+    },
+    summary: ['minDepth', 'fuel', 'phantom'],
+    icon: 'marina'
+  }
+}
+
+test('fields: kinds are recognised', () => {
+  const m = fieldsFromTemplate(sample())
+  const kinds = Object.fromEntries(m.rows.map((r) => [r.key, r.kind]))
+  assert.deepEqual(kinds, {
+    notes: 'text', fuel: 'choice', minDepth: 'number', weird: 'number', slips: 'integer', open: 'boolean',
+    'seamark:harbour:category': 'text', nested: 'locked', list: 'locked', ro: 'locked', when: 'locked',
+    multi: 'locked', nums: 'locked'
+  })
+  assert.ok(m.rows.every((r) => r.saved))
+})
+
+test('fields: an untouched model round-trips byte for byte', () => {
+  const t = sample()
+  const out = applyFields(t, fieldsFromTemplate(t))
+  assert.equal(JSON.stringify(out), JSON.stringify(sample()))
+})
+
+test('fields: required and summary rebuild in field order, keeping undeclared entries', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = (k) => m.rows.find((r) => r.key === k)
+  row('open').required = true
+  row('open').summary = true
+  row('notes').summary = true
+  const out = applyFields(t, m)
+  assert.deepEqual(out.schema.required, ['notes', 'fuel', 'open', 'ghost'])
+  assert.deepEqual(out.summary, ['notes', 'fuel', 'minDepth', 'open', 'phantom'])
+})
+
+test('fields: reorder follows row order and keeps locked rows verbatim', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  m.rows.reverse()
+  const out = applyFields(t, m)
+  assert.deepEqual(Object.keys(out.schema.properties), Object.keys(sample().schema.properties).reverse())
+  assert.deepEqual(out.schema.properties.nested, sample().schema.properties.nested)
+  assert.deepEqual(out.schema.properties.ro, sample().schema.properties.ro)
+})
+
+test('fields: editing an authored row keeps unmanaged keywords and key order', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const notes = m.rows.find((r) => r.key === 'notes')
+  notes.title = 'Remarks'
+  notes.maxLength = undefined
+  const out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.notes, { type: 'string', title: 'Remarks', pattern: '^a', default: 'a', 'x-z': 1 })
+})
+
+test('fields: category picks write x-sk-category only; none removes it; unknown and integer kept', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = (k) => m.rows.find((r) => r.key === k)
+  row('minDepth').category = 'length'
+  let out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.minDepth, { title: 'Min depth', type: 'number', 'x-sk-category': 'length', minimum: 0, examples: [1] })
+  assert.deepEqual(out.schema.properties.weird, sample().schema.properties.weird)
+  assert.deepEqual(out.schema.properties.slips, sample().schema.properties.slips)
+  row('minDepth').category = undefined
+  out = applyFields(t, m)
+  assert.equal('x-sk-category' in out.schema.properties.minDepth, false)
+  assert.equal(out.schema.properties.minDepth.examples[0], 1)
+})
+
+test('fields: kind change drops keywords the new kind does not manage', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const fuel = m.rows.find((r) => r.key === 'fuel')
+  fuel.kind = 'text'
+  const minDepth = m.rows.find((r) => r.key === 'minDepth')
+  minDepth.kind = 'boolean'
+  const out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.fuel, { type: 'string', title: 'Fuel' })
+  assert.deepEqual(out.schema.properties.minDepth, { title: 'Min depth', type: 'boolean', examples: [1] })
+})
+
+test('fields: new rows and deletions', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  m.rows = m.rows.filter((r) => r.key !== 'fuel')
+  const r = newRow('Pump out', m.rows)
+  r.kind = 'number'
+  r.category = 'volume'
+  r.minimum = 0
+  r.required = true
+  m.rows.push(r)
+  const out = applyFields(t, m)
+  assert.equal(r.key, 'pumpOut')
+  assert.equal(r.saved, false)
+  assert.deepEqual(out.schema.properties.pumpOut, { type: 'number', title: 'Pump out', 'x-sk-category': 'volume', minimum: 0 })
+  assert.deepEqual(out.schema.required, ['notes', 'pumpOut', 'ghost'])
+  assert.deepEqual(out.summary, ['minDepth', 'phantom'])
+})
+
+test('fields: saved rows start collapsed, new rows expanded; expanded is never stored', () => {
+  const t = sample()
+  assert.ok(fieldsFromTemplate(t).rows.every((r) => r.expanded === false))
+  assert.ok(fieldsFromTemplate(t, false).rows.every((r) => r.expanded === true))
+  const m = fieldsFromTemplate(t)
+  assert.equal(newRow('Pump out', m.rows).expanded, true)
+  const blank = newRow('', [])
+  assert.equal(blank.title, '')
+  assert.equal(blank.key, 'field')
+  assert.equal(newRow('', [blank]).key, 'field2')
+  m.rows = m.rows.map((r) => ({ ...r, expanded: true }))
+  assert.deepEqual(applyFields(t, m), t)
+})
+
+test('fields: a saved key may be renamed, with a data-loss warning', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = m.rows.find((r) => r.key === 'notes')
+  assert.equal(row.savedKey, 'notes')
+  assert.equal(keyIsNew(row), false)
+  assert.equal(renameWarning(row), null)
+  const renamed = { ...row, key: 'remarks' }
+  assert.equal(keyIsNew(renamed), true)
+  assert.equal(renamedFrom(renamed), 'notes')
+  assert.match(renameWarning(renamed), /“notes” will be lost/)
+  assert.equal(renameWarning({ ...renamed, key: 'notes' }), null)
+  // an unsaved row never warns
+  assert.equal(renameWarning({ ...newRow('X', []), key: 'y' }), null)
+  assert.equal(fieldsFromTemplate(t, false).rows[0].savedKey, undefined)
+  // the rename is written as a new property in the same place
+  m.rows = m.rows.map((r) => (r.uid === row.uid ? renamed : r))
+  const out = applyFields(t, m)
+  assert.deepEqual(Object.keys(out.schema.properties), Object.keys(t.schema.properties).map((k) => (k === 'notes' ? 'remarks' : k)))
+  assert.deepEqual(out.schema.properties.remarks, t.schema.properties.notes)
+})
+
+test('fields: a saved key is locked until unlocked; unlocking warns, relocking restores', () => {
+  const row = fieldsFromTemplate(sample()).rows.find((r) => r.key === 'notes')
+  assert.equal(keyLocked(row), true)
+  assert.equal(unlockedKeyWarning(row), null)
+  const open = { ...row, keyUnlocked: true }
+  assert.equal(keyLocked(open), false)
+  assert.match(unlockedKeyWarning(open), /Renaming “notes” loses any data/)
+  const renamed = { ...open, key: 'remarks' }
+  assert.match(unlockedKeyWarning(renamed), /Renamed from “notes”/)
+  const relocked = relockKey(renamed)
+  assert.equal(relocked.key, 'notes')
+  assert.equal(keyLocked(relocked), true)
+  // a new row has no lock
+  assert.equal(keyLocked(newRow('X', [])), false)
+  assert.equal(unlockedKeyWarning(newRow('X', [])), null)
+})
+
+test('fields: empty model on a template without properties stays without them', () => {
+  const t = { resourceType: 'waypoints', id: 'custom:x', name: 'X', schema: { type: 'object' } }
+  assert.deepEqual(applyFields(t, fieldsFromTemplate(t)), t)
+})
+
+test('fields: row checks', () => {
+  const r = newRow('Depth', [])
+  r.kind = 'number'
+  r.minimum = 5
+  r.maximum = 1
+  assert.notEqual(rowError(r), null)
+  r.kind = 'integer'
+  r.minimum = 1.5
+  r.maximum = 3
+  assert.notEqual(rowError(r), null)
+  r.kind = 'choice'
+  r.choices = ['a', 'a']
+  assert.notEqual(rowError(r), null)
+  r.choices = []
+  assert.notEqual(rowError(r), null)
+  r.choices = ['a', '']
+  assert.notEqual(rowError(r), null)
+  r.choices = ['a', 'b']
+  assert.equal(rowError(r), null)
+})
+
+// ---- icons ---------------------------------------------------------------
+test('icons: Any <-> list', () => {
+  let m = icons.iconsFromTemplate({ icon: 'marina' })
+  assert.equal(m.mode, 'any')
+  m = icons.setMode(m, 'only')
+  assert.deepEqual(m.entries, ['marina'])
+  m = icons.addEntry(m, 'fuel')
+  m = icons.addEntry(m, 'fuel')
+  assert.deepEqual(icons.applyIcons({ icon: 'marina' }, m), { icon: 'marina', icons: ['marina', 'fuel'] })
+  m = icons.setMode(m, 'any')
+  assert.deepEqual(icons.applyIcons({ icon: 'marina', icons: ['x'] }, m), { icon: 'marina' })
+})
+
+test('icons: patterns keep their position and are never removed by the picker', () => {
+  let m = icons.iconsFromTemplate({ icon: 'marina', icons: ['marina', 'custom:poi_*', 'fuel'] })
+  assert.equal(m.mode, 'only')
+  assert.equal(icons.canChooseAny(m), false)
+  assert.equal(icons.setMode(m, 'any'), m)
+  m = icons.removeEntry(m, 'custom:poi_*')
+  m = icons.removeEntry(m, 'marina')
+  m = icons.addEntry(m, 'dock')
+  assert.deepEqual(m.entries, ['custom:poi_*', 'fuel', 'dock'])
+  assert.deepEqual(icons.concreteEntries(m), ['fuel', 'dock'])
+})
+
+test('icons: default-icon rules', () => {
+  let m = icons.iconsFromTemplate({})
+  assert.ok(icons.iconErrors(m).length > 0)
+  m = icons.setDefault(m, 'marina')
+  assert.deepEqual(icons.iconErrors(m), [])
+  m = icons.setMode(m, 'only')
+  m = icons.addEntry(m, 'fuel')
+  m = icons.removeEntry(m, 'marina')
+  assert.equal(m.icon, '')
+  assert.ok(icons.iconErrors(m).length > 0)
+  m = icons.setDefault(m, 'dock')
+  assert.equal(m.icon, '')
+  m = icons.setDefault(m, 'fuel')
+  assert.deepEqual(icons.iconErrors(m), [])
+  const onlyPatterns = icons.iconsFromTemplate({ icon: 'custom:poi_a', icons: ['custom:poi_*'] })
+  assert.ok(icons.iconErrors(onlyPatterns).length > 0)
+})
+
+test('icons: preferred alias for a picked symbol', () => {
+  assert.equal(icons.preferredAlias(['fsk:dive-site', 'custom:dive-flag', 'custom:x']), 'custom:dive-flag')
+  assert.equal(icons.preferredAlias(['garmin:Flag', 'fsk:flag']), 'garmin:Flag')
+})
+
+// ---- import / export -----------------------------------------------------
+const imp = (id) => ({ resourceType: 'waypoints', id, name: id, schema: { type: 'object' } })
+
+test('import: the three accepted shapes', () => {
+  assert.equal(parseImport(JSON.stringify(imp('custom:a'))).templates.length, 1)
+  assert.equal(parseImport(JSON.stringify([imp('custom:a'), imp('custom:b')])).templates.length, 2)
+  assert.equal(parseImport(JSON.stringify({ 'waypoints:custom:a': imp('custom:a'), 'waypoints:custom:b': imp('custom:b') })).templates.length, 2)
+  assert.ok(parseImport('{nope').error)
+  assert.ok(parseImport('42').error)
+})
+
+test('import: strips $source/timestamp and classifies', () => {
+  const items = classifyImport(
+    [
+      { ...imp('custom:new'), $source: 'x', timestamp: 't' },
+      imp('custom:mine'),
+      imp('custom:theirs'),
+      { ...imp('custom:bad'), schema: { type: 'array' } },
+      'junk'
+    ],
+    new Set(['waypoints:custom:mine']),
+    new Set(['waypoints:custom:theirs'])
+  )
+  assert.deepEqual(items.map((i) => i.status), ['new', 'replace', 'conflict', 'invalid', 'invalid'])
+  assert.equal('$source' in items[0].template, false)
+  assert.equal('timestamp' in items[0].template, false)
+  assert.equal(items[0].key, 'waypoints:custom:new')
+  assert.ok(items[3].errors.length > 0)
+})
+
+test('export: listing shape without metadata', () => {
+  const out = exportListing([{ ...imp('custom:a'), $source: 's', timestamp: 't' }])
+  assert.deepEqual(out, { 'waypoints:custom:a': imp('custom:a') })
+  assert.deepEqual(stripMeta({ a: 1, $source: 'x', timestamp: 'y' }), { a: 1 })
+})
+
+// ---- templates -----------------------------------------------------------
+test('copy takes every member except id, name and metadata', () => {
+  const src = { ...sample(), $source: 'other', timestamp: 't', views: { x: 1 } }
+  const copy = copyTemplate(src, 'My marina', 'acme:my-marina')
+  assert.equal(copy.id, 'acme:my-marina')
+  assert.equal(copy.name, 'My marina')
+  assert.equal('$source' in copy, false)
+  assert.deepEqual(copy.views, { x: 1 })
+  assert.deepEqual(copy.schema, sample().schema)
+  copy.schema.properties.notes.title = 'changed'
+  assert.equal(src.schema.properties.notes.title, 'Notes')
+  assert.deepEqual(blankTemplate('Dive site', 'custom:dive-site'), {
+    resourceType: 'waypoints', id: 'custom:dive-site', name: 'Dive site', schema: { type: 'object', properties: {} }
+  })
+})

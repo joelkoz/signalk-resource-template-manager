@@ -1,0 +1,129 @@
+// Template validation (REQUIREMENTS §5), shared by the provider and the web
+// app. Pure: no I/O.
+
+import { globMatch } from './glob'
+import { idError, joinKey, resourceTypeError } from './key'
+import { ValidationResult } from './types'
+
+const RESERVED_PREFIX = /^sk[A-Z]/
+const ROOT_METADATA = new Set(['name', 'description', 'type'])
+
+type Json = Record<string, unknown>
+
+function isObject(v: unknown): v is Json {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((s) => typeof s === 'string')
+}
+
+function isNonEmptyString(v: unknown): v is string {
+  return typeof v === 'string' && v !== ''
+}
+
+export function isReservedName(name: string, resourceType: string): boolean {
+  return (
+    RESERVED_PREFIX.test(name) ||
+    name === 'readOnly' ||
+    (resourceType === 'routes' && name === 'coordinatesMeta')
+  )
+}
+
+export function validateTemplate(key: string, body: unknown): ValidationResult {
+  const errors: string[] = []
+  const warnings: string[] = []
+
+  if (!isObject(body)) {
+    return { errors: ['The template must be a JSON object'], warnings }
+  }
+
+  const { resourceType, id, name, schema } = body
+
+  if (typeof resourceType !== 'string') errors.push('resourceType is required and must be a string')
+  if (typeof id !== 'string') errors.push('id is required and must be a string')
+  if (!isNonEmptyString(name)) errors.push('name is required and must be a non-empty string')
+  if (!isObject(schema)) errors.push('schema is required and must be an object')
+
+  if (typeof resourceType === 'string') {
+    const e = resourceTypeError(resourceType)
+    if (e) errors.push(e)
+  }
+  if (typeof id === 'string') {
+    const e = idError(id)
+    if (e) errors.push(e)
+  }
+  if (typeof resourceType === 'string' && typeof id === 'string') {
+    const expected = joinKey(resourceType, id)
+    if (key !== expected) {
+      errors.push(`The key "${key}" does not match resourceType:id ("${expected}")`)
+    }
+  }
+
+  let propertyNames: string[] = []
+  if (isObject(schema)) {
+    if (schema.type !== 'object') errors.push('schema.type must be "object"')
+
+    if (schema.properties !== undefined) {
+      if (!isObject(schema.properties)) {
+        errors.push('schema.properties must be an object')
+      } else {
+        propertyNames = Object.keys(schema.properties)
+        const rt = typeof resourceType === 'string' ? resourceType : ''
+        for (const p of propertyNames) {
+          if (isReservedName(p, rt)) {
+            errors.push(`Field name "${p}" is reserved`)
+          } else if (ROOT_METADATA.has(p)) {
+            warnings.push(
+              `Field "${p}" shadows the resource's own ${p}; keep ${p} at the resource root`
+            )
+          }
+        }
+      }
+    }
+
+    if ('additionalProperties' in schema && schema.additionalProperties !== true) {
+      errors.push('schema.additionalProperties must be absent or true (the property bag stays open)')
+    }
+
+    if (schema.required !== undefined) {
+      if (!isStringArray(schema.required)) {
+        errors.push('schema.required must be an array of strings')
+      } else {
+        for (const r of schema.required) {
+          if (!propertyNames.includes(r)) {
+            warnings.push(`required lists "${r}", which the schema does not declare`)
+          }
+        }
+      }
+    }
+  }
+
+  if (body.summary !== undefined) {
+    if (!isStringArray(body.summary)) {
+      errors.push('summary must be an array of strings')
+    } else {
+      for (const s of body.summary) {
+        if (!propertyNames.includes(s)) {
+          warnings.push(`summary lists "${s}", which the schema does not declare`)
+        }
+      }
+    }
+  }
+
+  const { icon, icons } = body
+  if (icon !== undefined && !isNonEmptyString(icon)) {
+    errors.push('icon must be a non-empty string')
+  }
+  const iconsValid = Array.isArray(icons) && icons.every(isNonEmptyString)
+  if (icons !== undefined && !iconsValid) {
+    errors.push('icons must be an array of non-empty strings')
+  }
+  if (isNonEmptyString(icon) && iconsValid) {
+    if (!(icons as string[]).some((entry) => globMatch(entry, icon))) {
+      warnings.push(`The default icon "${icon}" is not one of the allowed icons`)
+    }
+  }
+
+  return { errors, warnings }
+}

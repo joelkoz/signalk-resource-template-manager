@@ -1,0 +1,125 @@
+# Agent instructions
+
+`signalk-resource-template-manager` is a Signal K server plugin and web app. It
+is the reference **template provider** of the Structured Resources contract: it
+stores resource templates (custom resource type `templates`) and lets a user
+create and edit waypoint templates in a browser.
+
+These instructions are for AI agents and humans who change this code or study
+it as an example.
+
+## Read first, in this order
+
+1. `REQUIREMENTS.md` — the authoritative implementation spec and test plan.
+   Every behaviour of the provider and the web app is defined there.
+2. The contracts it implements:
+   - Structured Resources (core contract):
+     <https://github.com/SignalK/signalk-server/issues/3407>
+   - Structured Waypoints (waypoint profile; `icon`, `icons`, `skIcon`):
+     <https://github.com/SignalK/signalk-server/issues/3077>
+   - Symbols API:
+     <https://github.com/SignalK/freeboard-sk/blob/master/docs/api/symbols-api.md>
+3. `README.md` — the user-facing description. Keep developer material out of
+   it; it belongs here and in `REQUIREMENTS.md`.
+
+## Repository layout
+
+```text
+src/            server plugin (TypeScript → plugin/, CommonJS)
+  shared/       the template contract: types, key split, validation, glob, units.
+                Imported by the server AND the web app — the one place a
+                contract rule lives.
+web/            React + Vite web app (→ public/)
+  src/lib/      pure, DOM-free logic; unit-tested under Node
+  src/icons/    Freeboard-SK built-in icons copied for previews (+ NOTICE.md)
+assets/         app icon (committed; declared as signalk.appIcon). The web
+                build copies it into public/assets/ (vite.config.ts), where
+                the admin Webapps page loads it — keep both.
+test/           node --test suites
+plugin/         build output, gitignored — do not edit
+public/         build output, gitignored — do not edit
+```
+
+## Build, test, run
+
+```sh
+npm install
+npm run build        # server → plugin/, web → public/
+npm run build:server # server only
+npm run build:web    # web only
+npm test             # build + compile shared/lib for Node + node --test
+```
+
+`npm test` must pass on **Node 22 and 24** (the CI matrix). With nvm:
+`nvm exec 22 npm test`.
+
+Web development with live reload:
+
+```sh
+SK_URL=http://localhost:3000 npm run dev -- --port 5181 --strictPort
+```
+
+Vite proxies `/signalk` to `SK_URL` (default `http://localhost:3000`). Log in to
+that server's admin UI in the same browser first: the app relies on the
+server's session cookie. Point `SK_URL` at a server you own; the dev page writes
+templates to it.
+
+To try the plugin in a server, link this checkout into the server's
+`node_modules` (`npm link` or a symlink named `signalk-resource-template-manager`),
+build, and restart that server.
+
+## Engineering rules
+
+- **Templates are written only through the standard Resources API**
+  (`PUT`/`DELETE /signalk/v2/api/resources/templates/<key>`). The web app
+  dogfoods the contract. There are no plugin routes. If one is ever needed,
+  it must be something the Resources API cannot do, and the reason goes in this
+  section.
+- **Writes from the web app always pass
+  `?provider=signalk-resource-template-manager`.** Otherwise a new key lands in
+  whichever plugin registered `templates` first.
+- **Validate in the browser before writing.** The server replaces a provider's
+  rejection message with a generic 404, so the web app runs the shared
+  validator (`src/shared/validate.ts`) and shows its own messages. Never add a
+  rule on one side only.
+- **Never drop data the editor did not write.** Unknown template members,
+  unknown schema keywords, nested/array/`readOnly` properties and icon patterns
+  round-trip verbatim (#3407 §1.9). Any change to the schema ↔ form mapping
+  needs a round-trip test.
+- **Ids are immutable once saved.** Waypoints store the id in `type`;
+  renaming it orphans them. "New → Start from" is how a user gets a new id.
+- **Saved property names may be renamed, but never silently.** Waypoints
+  store values under the property name, so a rename loses that data. A saved
+  name stays locked until the user unlocks it, and the editor shows the
+  data-loss warning (`unlockedKeyWarning` / `renameWarning` in
+  `web/src/lib/fields.ts`) for as long as it is unlocked or renamed.
+- **Storage file names are SHA-256 hashes of the key**, never the key itself:
+  keys contain `:` (invalid on Windows) and are case-sensitive (collide on
+  case-insensitive file systems).
+- **A number that holds a physical quantity declares `x-sk-category`**, a
+  Signal K Unit Preferences category (`depth`, `speed`, …). The unit is
+  implied: the value is stored in the category's base unit and displayed in
+  the user's preferred unit for that category. There is no unit keyword —
+  don't write, read or special-case one. The category list comes from the
+  server; `src/shared/units.ts` holds only the fallback core list and helpers.
+- **Unit formulas are parsed, never evaluated as code.** `web/src/lib/formula.ts`
+  accepts arithmetic only; no `eval` or `Function`.
+- **Symbol images load through `<img src>`.** Never inject SVG markup into the
+  DOM.
+- **No runtime dependency on any chartplotter's files or URLs.** The built-in
+  icon previews are copies (see `web/src/icons/NOTICE.md`).
+- Server logging: `app.debug` for tracing, `app.error` for problems; no
+  `console.log`. Build scripts write to stderr only (`prepare` redirects the
+  build's stdout) so `npm pack --dry-run --json` stays parseable on npm 10.
+- Web-app libraries are `devDependencies` (bundled into `public/`). Only
+  modules the server `require()`s at runtime go in `dependencies`.
+- Keep `"signalk-plugin-enabled-by-default": true`: the plugin needs no
+  configuration.
+- Do not change the version number in a contributor PR.
+
+## Pull requests
+
+- Title: `type(scope): short imperative description`, lowercase, no period
+  (`feat(editor): …`, `fix(provider): …`).
+- One logical change per PR, with tests for new behaviour.
+- `npm test` green on Node 22 and 24 before pushing.

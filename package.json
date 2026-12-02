@@ -1,0 +1,78 @@
+{
+  "name": "signalk-resource-template-manager",
+  "version": "0.1.0",
+  "description": "Define your own kinds of waypoint with typed fields and icons: a Signal K resource template provider and editor",
+  "main": "plugin/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build:server": "tsc -p tsconfig.json",
+    "build:web": "vite build",
+    "build": "npm run build:server && npm run build:web",
+    "watch:server": "tsc -p tsconfig.json -w",
+    "typecheck:web": "tsc -p web/tsconfig.json",
+    "clean": "rm -rf plugin public .test-build",
+    "test": "npm run build:server && tsc -p tsconfig.test.json && node --test test/*.test.js",
+    "prepare": "npm run build 1>&2"
+  },
+  "keywords": [
+    "signalk-node-server-plugin",
+    "signalk-webapp",
+    "signalk-category-utility",
+    "signalk-category-chart-plotters",
+    "signalk",
+    "resources",
+    "templates",
+    "waypoints",
+    "structured-resources",
+    "resource-provider"
+  ],
+  "signalk-plugin-enabled-by-default": true,
+  "signalk": {
+    "displayName": "Resource Template Manager",
+    "appIcon": "assets/template-manager.svg",
+    "appstore": {
+      "displayName": "Resource Template Manager",
+      "categories": [
+        "utilities",
+        "chart-plotters"
+      ],
+      "author": "Joel Kozikowski",
+      "description": "Define your own kinds of waypoint (marina, anchorage, dive site…) with typed fields, units and icons. Templates are served through the Signal K Resources API for any chartplotter to use."
+    }
+  },
+  "files": [
+    "plugin",
+    "public",
+    "assets",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "author": "Joel Kozikowski",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/joelkoz/signalk-resource-template-manager.git"
+  },
+  "bugs": {
+    "url": "https://github.com/joelkoz/signalk-resource-template-manager/issues"
+  },
+  "homepage": "https://github.com/joelkoz/signalk-resource-template-manager#readme",
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "devDependencies": {
+    "@rjsf/core": "^6.11.1",
+    "@rjsf/utils": "^6.11.1",
+    "@rjsf/validator-ajv8": "^6.11.1",
+    "@signalk/server-api": "^2.38.0",
+    "@types/node": "^22.5.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0"
+  }
+}

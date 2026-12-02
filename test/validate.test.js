@@ -1,0 +1,173 @@
+'use strict'
+const { test } = require('node:test')
+const assert = require('node:assert/strict')
+const { validateTemplate } = require('../.test-build/src/shared/validate.js')
+const { globMatch } = require('../.test-build/src/shared/glob.js')
+
+function valid() {
+  return {
+    resourceType: 'waypoints',
+    id: 'custom:marina',
+    name: 'Marina',
+    description: 'Full-service marina',
+    schema: {
+      type: 'object',
+      properties: {
+        fuelDiesel: { type: 'boolean', title: 'Diesel' },
+        minDepth: { type: 'number', title: 'Minimum depth', 'x-sk-category': 'depth', minimum: 0 },
+        vhfChannel: { type: 'string', title: 'VHF channel', maxLength: 4 }
+      },
+      required: ['vhfChannel']
+    },
+    summary: ['minDepth', 'vhfChannel'],
+    icon: 'marina',
+    icons: ['marina', 'custom:poi_*']
+  }
+}
+const KEY = 'waypoints:custom:marina'
+
+function check(mutate, key = KEY) {
+  const t = valid()
+  mutate(t)
+  return validateTemplate(key, t)
+}
+
+test('a valid template has no errors and no warnings', () => {
+  assert.deepEqual(validateTemplate(KEY, valid()), { errors: [], warnings: [] })
+})
+
+test('error 1: body is not an object', () => {
+  for (const body of [null, [], 'x', 3, undefined]) {
+    assert.equal(validateTemplate(KEY, body).errors.length, 1)
+  }
+})
+
+test('error 2: missing or wrongly typed required members', () => {
+  for (const m of ['resourceType', 'id', 'name', 'schema']) {
+    assert.ok(check((t) => delete t[m]).errors.length > 0, `missing ${m}`)
+  }
+  assert.ok(check((t) => (t.name = '')).errors.length > 0)
+  assert.ok(check((t) => (t.name = 5)).errors.length > 0)
+  assert.ok(check((t) => (t.id = 5)).errors.length > 0)
+  assert.ok(check((t) => (t.schema = [])).errors.length > 0)
+  assert.ok(check((t) => (t.schema = 'object')).errors.length > 0)
+})
+
+test('error 3: resourceType or id grammar', () => {
+  assert.ok(check((t) => (t.resourceType = 'way:points'), 'way:points:custom:marina').errors.length > 0)
+  assert.ok(check((t) => (t.id = 'custom:two words'), 'waypoints:custom:two words').errors.length > 0)
+})
+
+test('error 4: key must match resourceType:id', () => {
+  assert.ok(check(() => {}, 'waypoints:custom:other').errors.length > 0)
+  assert.ok(check(() => {}, 'notes:custom:marina').errors.length > 0)
+})
+
+test('error 5: schema.type must be object', () => {
+  assert.ok(check((t) => (t.schema.type = 'array')).errors.length > 0)
+  assert.ok(check((t) => delete t.schema.type).errors.length > 0)
+})
+
+test('error 6: schema.properties must be an object when present', () => {
+  assert.ok(check((t) => (t.schema.properties = [])).errors.length > 0)
+  assert.deepEqual(check((t) => { delete t.schema.properties; delete t.schema.required; delete t.summary }).errors, [])
+})
+
+test('error 7: reserved property names', () => {
+  for (const name of ['skIcon', 'skType', 'readOnly']) {
+    assert.ok(check((t) => (t.schema.properties[name] = { type: 'string' })).errors.length > 0, name)
+  }
+  for (const name of ['skipper', 'skiff', 'sky', 'sk', 'sk1']) {
+    assert.deepEqual(check((t) => (t.schema.properties[name] = { type: 'string' })).errors, [], name)
+  }
+})
+
+test('error 7: coordinatesMeta is reserved for routes only', () => {
+  const route = (t) => { t.resourceType = 'routes'; t.schema.properties.coordinatesMeta = { type: 'array' } }
+  assert.ok(check(route, 'routes:custom:marina').errors.length > 0)
+  assert.deepEqual(check((t) => (t.schema.properties.coordinatesMeta = { type: 'array' })).errors, [])
+})
+
+test('error 8: additionalProperties absent or true only', () => {
+  assert.deepEqual(check((t) => (t.schema.additionalProperties = true)).errors, [])
+  assert.ok(check((t) => (t.schema.additionalProperties = false)).errors.length > 0)
+  assert.ok(check((t) => (t.schema.additionalProperties = { type: 'string' })).errors.length > 0)
+})
+
+test('error 9: required must be an array of strings', () => {
+  assert.ok(check((t) => (t.schema.required = 'vhfChannel')).errors.length > 0)
+  assert.ok(check((t) => (t.schema.required = [1])).errors.length > 0)
+})
+
+test('error 10: summary must be an array of strings', () => {
+  assert.ok(check((t) => (t.summary = 'minDepth')).errors.length > 0)
+  assert.ok(check((t) => (t.summary = [null])).errors.length > 0)
+})
+
+test('error 11: icon and icons types', () => {
+  assert.ok(check((t) => (t.icon = '')).errors.length > 0)
+  assert.ok(check((t) => (t.icon = 3)).errors.length > 0)
+  assert.ok(check((t) => (t.icons = 'marina')).errors.length > 0)
+  assert.ok(check((t) => (t.icons = ['marina', ''])).errors.length > 0)
+  assert.deepEqual(check((t) => { delete t.icon; delete t.icons }).errors, [])
+})
+
+test('warning 1: name, description or type in the schema', () => {
+  for (const name of ['name', 'description', 'type']) {
+    const r = check((t) => (t.schema.properties[name] = { type: 'string' }))
+    assert.deepEqual(r.errors, [])
+    assert.equal(r.warnings.length, 1, name)
+  }
+})
+
+test('warning 2: summary names an undeclared field', () => {
+  const r = check((t) => t.summary.push('nope'))
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.warnings.length, 1)
+})
+
+test('warning 3: required names an undeclared field', () => {
+  const r = check((t) => t.schema.required.push('nope'))
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.warnings.length, 1)
+})
+
+test('warning 4: icon matches none of icons', () => {
+  const r = check((t) => (t.icon = 'fuel'))
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.warnings.length, 1)
+  assert.deepEqual(check((t) => (t.icon = 'custom:poi_fuel')).warnings, [])
+  assert.deepEqual(check((t) => delete t.icons).warnings, [])
+})
+
+test('unknown members and keywords are not errors', () => {
+  const r = check((t) => {
+    t.views = { card: {} }
+    t.schema.$schema = 'https://json-schema.org/draft/2020-12/schema'
+    t.schema.properties.minDepth['x-other'] = 1
+    t.schema.properties.nested = { type: 'object', properties: { a: { type: 'string' } } }
+  })
+  assert.deepEqual(r, { errors: [], warnings: [] })
+})
+
+test('glob: entries with a colon match the full reference', () => {
+  assert.equal(globMatch('custom:poi_*', 'custom:poi_fuel'), true)
+  assert.equal(globMatch('custom:poi_*', 'other:poi_fuel'), false)
+  assert.equal(globMatch('custom:poi_*', 'poi_fuel'), false)
+})
+
+test('glob: entries without a colon match the id in any namespace', () => {
+  for (const ref of ['custom:poi_fuel', 'x:poi_fuel', 'poi_fuel']) {
+    assert.equal(globMatch('poi_*', ref), true, ref)
+  }
+  assert.equal(globMatch('*:poi_*', 'x:poi_fuel'), globMatch('poi_*', 'x:poi_fuel'))
+})
+
+test('glob: exact match and no regex metacharacter leaks', () => {
+  assert.equal(globMatch('marina', 'marina'), true)
+  assert.equal(globMatch('marina', 'marinas'), false)
+  assert.equal(globMatch('a.b', 'axb'), false)
+  assert.equal(globMatch('a+', 'aa'), false)
+  assert.equal(globMatch('(x)', '(x)'), true)
+  assert.equal(globMatch('[ab]', 'a'), false)
+})

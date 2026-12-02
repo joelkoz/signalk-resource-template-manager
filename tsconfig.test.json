@@ -1,0 +1,18 @@
+{
+  "//": "Compiles the shared contract and the web app's DOM-free logic to CommonJS so node --test can load them. Output is throwaway.",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2023"],
+    "outDir": ".test-build",
+    "rootDir": ".",
+    "declaration": false,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/shared/**/*.ts", "web/src/lib/**/*.ts"]
+}

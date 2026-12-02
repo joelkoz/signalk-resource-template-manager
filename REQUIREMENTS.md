@@ -1,0 +1,720 @@
+# Requirements: Signal K Resource Template Manager
+
+This is the authoritative implementation spec and test plan for
+`signalk-resource-template-manager`. It is written for the agents and humans who
+build, change or review the plugin. User-facing material belongs in `README.md`.
+
+## 1. Purpose and scope
+
+The plugin is the reference **template provider** of the Structured Resources
+contract, plus a web app to create and edit templates.
+
+- **Core contract (Structured Resources):**
+  <https://github.com/SignalK/signalk-server/issues/3407>. A *resource
+  template* declares, as a JSON Schema, the typed fields a resource's existing
+  properties bag contains. A resource opts in by putting the template id in its
+  root `type`. Templates are themselves resources of the custom type
+  `templates`.
+- **Waypoint profile (Structured Waypoints):**
+  <https://github.com/SignalK/signalk-server/issues/3077>. Defines the symbol
+  members `icon` / `icons` and the `skIcon` drawing hint.
+- **Symbols API:**
+  <https://github.com/SignalK/freeboard-sk/blob/master/docs/api/symbols-api.md>.
+  Defines symbol aliases, roles, and how built-in ids versus qualified aliases
+  are persisted.
+
+Read those three documents before changing anything in this repository. Where
+this file and a contract document disagree, the contract wins and this file is
+the bug.
+
+The plugin:
+
+- registers a read/write resource provider for the custom type `templates`;
+- stores templates, and only templates. It never reads or writes the
+  structured resources (waypoints) themselves, except a read-only count used for
+  change-safety warnings (§7.9);
+- ships a responsive web app that edits **waypoint** templates;
+- is client-agnostic. It is a Signal K plugin, not a plugin of any one
+  chartplotter. Freeboard-SK is its first consumer.
+
+### 1.1 Out of scope for v1
+
+- Editing templates for notes, routes, regions or custom types in the UI. The
+  provider accepts them (they are in scope of the contract), the UI lists and
+  edits only `resourceType: "waypoints"`.
+- Overriding a client's built-in templates (bare ids such as `pob`). The
+  provider accepts bare ids; the UI only creates namespaced ids.
+- `views` / display templates (#3407 open question 8).
+- Validating waypoints against templates (#3407 open question 4).
+- Authoring icon patterns (`custom:poi_*`). Patterns round-trip only (§7.6).
+- Authoring nested objects, arrays and `readOnly` fields. They round-trip
+  only (§7.5).
+- A plotter-extension panel. The web app is standalone; its responsive layout
+  lets a host open it in a frame (for example through a companion-apps plugin)
+  with no extra code.
+
+## 2. Package and runtime
+
+| Item | Value |
+|---|---|
+| npm name / plugin id | `signalk-resource-template-manager` |
+| Initial version | `0.1.0` |
+| License | Apache-2.0 |
+| Node | `>=22.5.0` (CI matrix: Node 22 and 24) |
+| Keywords | `signalk-node-server-plugin`, `signalk-webapp`, `signalk-category-utility`, `signalk-category-chart-plotters`, plus search keywords |
+| Enabled by default | top-level `"signalk-plugin-enabled-by-default": true` — the plugin needs no configuration |
+| Plugin entry | `plugin/index.js` (compiled from `src/`) |
+| Web app | built to `public/`, served by the server at `/signalk-resource-template-manager/` |
+| Plugin data | `app.getDataDirPath()` |
+
+Build output (`plugin/`, `public/`) is gitignored and shipped through the
+`files` whitelist. `prepare` runs the build with stdout redirected to stderr
+(`npm run build 1>&2`) so `npm pack --dry-run --json` stays parseable on npm 10.
+
+The only runtime `dependencies` are modules the plugin `require()`s on the
+server. Web app libraries (React, `@rjsf/*`, Vite) are `devDependencies`: they
+are bundled into `public/` at build time.
+
+The plugin exposes a JSON schema for its configuration (an empty object in v1;
+the plugin has no options). This keeps the registry's "exposes a schema" check
+green.
+
+## 3. Repository layout
+
+```text
+src/                 server plugin (TypeScript, CommonJS) → plugin/
+  index.ts           plugin entry: lifecycle, provider registration
+  provider.ts        the four Resource Provider methods
+  store.ts           one JSON file per template in the data dir
+  shared/            the template contract, imported by BOTH server and web
+    types.ts         Template and related types
+    key.ts           key <-> (resourceType, id) split/join, id grammar
+    validate.ts      validation (errors + warnings), §5
+    glob.ts          icon glob matcher, §7.6
+    units.ts         x-sk-category: fallback category list + helpers, §7.4
+web/                 React + Vite web app → public/
+  index.html
+  src/
+    main.tsx, App.tsx
+    api.ts           Resources API client (§6)
+    lib/             pure, DOM-free logic (tested under Node, §9)
+    components/      React components
+    icons/           copied Freeboard-SK built-in icons + NOTICE (§7.7)
+assets/              app icon (committed, declared as signalk.appIcon)
+test/                node --test suites
+```
+
+`src/shared/` is the single source of the contract rules. The web app imports
+it directly (Vite resolves `../../src/shared/...`); the server compiles it into
+`plugin/shared/`. Never duplicate a validation rule on one side only.
+
+## 4. The template resource
+
+Shape (from #3407 §1.5 and #3077 §1.3; members this plugin understands):
+
+```jsonc
+{
+  "resourceType": "waypoints",          // REQUIRED
+  "id": "custom:marina",                // REQUIRED, the value a waypoint puts in `type`
+  "name": "Marina",                     // REQUIRED, display name
+  "description": "Full-service marina", // optional
+  "schema": {                           // REQUIRED, JSON Schema over the bag
+    "type": "object",
+    "properties": {
+      "fuelDiesel": { "type": "boolean", "title": "Diesel" },
+      "minDepth":   { "type": "number",  "title": "Minimum depth", "x-sk-category": "depth", "minimum": 0 },
+      "vhfChannel": { "type": "string",  "title": "VHF channel", "maxLength": 4 },
+      "fuel":       { "type": "string",  "title": "Fuel", "enum": ["none", "diesel", "gas", "both"] }
+    },
+    "required": ["vhfChannel"]
+  },
+  "summary": ["minDepth", "vhfChannel"], // optional, ordered subset of field names
+  "icon": "marina",                      // optional, default symbol (Symbols API ref)
+  "icons": ["marina", "custom:poi_*"]    // optional, allowed symbols (globs)
+}
+```
+
+On the wire the provider adds `$source: "signalk-resource-template-manager"`
+and `timestamp` (ISO 8601, last write). Neither is stored from a request body:
+the provider strips any incoming `$source` / `timestamp` and sets its own.
+
+**Unknown members are preserved.** Any template member, schema keyword or
+property keyword the plugin does not recognise is stored and returned verbatim,
+and the editor never drops it on save (§7.10).
+
+### 4.1 Key and id
+
+- Resource key = `<resourceType>:<id>`, split at the **first** colon (#3407
+  §1.5). `waypoints:custom:marina` → (`waypoints`, `custom:marina`);
+  `waypoints:marina` → (`waypoints`, `marina`).
+- `resourceType`: non-empty, matches `^[A-Za-z0-9_-]+$` (so it contains no `:`
+  and no path characters).
+- `id`: non-empty, no whitespace, no `/`, `\` or NUL, does not start or end
+  with `:`, and if it contains `:` the part before the first `:` (the
+  namespace) matches `^[A-Za-z0-9_-]+$`. Bare ids (no `:`) are accepted
+  (shared vocabulary, §1.1). Comparison is exact and case-sensitive; the
+  plugin never normalises an id.
+- Ids created by the UI are `<namespace>:<id>`, entered as two fields:
+  - **Namespace**: required, `^[A-Za-z0-9_-]+$`, default `custom`. Any
+    namespace is allowed (an organisation or vendor may use its own).
+  - **Id**: required, no whitespace, `:`, `/`, `\` or NUL. Until the user
+    types in it, it follows the name: the name lowercased, runs of characters
+    outside `[a-z0-9]` collapsed to `-`, and leading/trailing `-` trimmed.
+    The user's own entry is kept as typed (no case change).
+  - A bare id (no namespace) cannot be created in the UI (§1.1).
+
+## 5. Validation
+
+`src/shared/validate.ts` returns `{ errors: string[], warnings: string[] }` for
+a candidate template and the key it is written under. The provider rejects a
+write with any error; warnings are logged with `app.debug` and the write
+proceeds. The web app shows both, blocks save on errors, and shows warnings
+inline.
+
+Errors (from #3407 §1.6 and §1.9):
+
+1. Body is not a JSON object.
+2. Missing `resourceType`, `id`, `name` or `schema`, or any of them of the
+   wrong JSON type (`name` must be a non-empty string).
+3. `resourceType` or `id` fails the grammar in §4.1.
+4. The key does not equal `<body.resourceType>:<body.id>`.
+5. `schema.type !== "object"`.
+6. `schema.properties`, when present, is not an object.
+7. A property name is reserved: matches `^sk[A-Z]`, equals `readOnly`, or, for
+   `resourceType: "routes"`, equals `coordinatesMeta`.
+8. `schema.additionalProperties` is present and not `true`. (`false` closes the
+   bag; a schema object would also constrain it. Absent or `true` only.)
+9. `schema.required`, when present, is not an array of strings.
+10. `summary`, when present, is not an array of strings.
+11. `icon`, when present, is not a non-empty string; `icons`, when present, is
+    not an array of non-empty strings.
+
+Warnings:
+
+1. The schema declares a property named `name`, `description` or `type`
+   (#3407 §1.6: root metadata stays at the root).
+2. A `summary` entry names a field the schema does not declare.
+3. A `required` entry names a field the schema does not declare.
+4. `icon` is set, `icons` is set, and `icon` matches none of the `icons`
+   entries (§7.6 glob rules).
+
+The validator is pure (no I/O) and shared by the server and the web app.
+
+**Why the web app must validate before writing:** the server's Resources API
+discards a provider's rejection message. A failed `PUT` reaches the browser as
+HTTP 404 `Error saving templates resource (<key>)!`, whatever the cause. The web
+app therefore runs the same validator before every write and shows its own
+messages; a write the server still rejects is reported with the server's generic
+message.
+
+## 6. Provider
+
+`app.registerResourceProvider({ type: 'templates', methods })` once per process,
+with methods resolving the live store lazily (so they survive plugin
+stop/start, as in the server's other providers). If the server has no resource
+provider registry, log and continue.
+
+| Method | Behaviour |
+|---|---|
+| `listResources(query)` | All stored templates keyed by resource key. If `query.resourceType` is a string, only templates with that `resourceType`. Other query parameters (`position`, `distance`, `bbox`, `limit`, …) are ignored. |
+| `getResource(key, property?)` | The template, with `$source` and `timestamp`. With `property` (dot-separated path, as the server passes it), the value at that path; absent → not found. Not found rejects with an `Error` whose `code` is `'ENOENT'` (the server's not-found convention). |
+| `setResource(key, body)` | Strip `$source` / `timestamp`, validate (§5), reject with the first error's message on failure, otherwise store (create or replace) and stamp `timestamp`. |
+| `deleteResource(key)` | Remove the template; not found rejects with `code: 'ENOENT'`. |
+
+The server emits a resource delta after a successful write, so other clients
+learn about template changes over the WebSocket without polling.
+
+### 6.1 Storage
+
+- One JSON file per template under `<dataDir>/templates/`.
+- **File name = lowercase hex SHA-256 of the resource key, plus `.json`.**
+  Keys contain `:` (invalid in Windows file names) and are case-sensitive
+  (`custom:Marina` and `custom:marina` are different templates, which would
+  collide on case-insensitive file systems). Hashing makes every key a safe,
+  distinct file name; the key itself is stored inside the file.
+- File content: `{ "key": "<resource key>", "timestamp": "<ISO>", "template": { … } }`.
+- Writes are atomic: write to a temp file in the same directory, then rename.
+- The store loads every file at start into memory and serves reads from
+  memory. A file that fails to parse, or whose stored key does not hash to its
+  file name, is skipped with an `app.error` log line and left on disk.
+- The plugin status line reports the template count.
+
+### 6.2 Plugin lifecycle
+
+- `start()`: open the store, register the provider (once), set status.
+- `stop()`: drop the store reference. Provider methods called while stopped
+  reject with a "not running" error.
+- No plugin routes. Every template operation goes through the standard
+  Resources API (§7.1). Add a plugin route only for something the Resources API
+  genuinely cannot do, and record the reason in `AGENTS.md`.
+
+## 7. Web app
+
+React + Vite, TypeScript, built to `public/` with Vite `base`
+`/signalk-resource-template-manager/` in production and `/` in dev. The root
+is wrapped in `<React.StrictMode>`.
+
+### 7.1 Server access
+
+All calls are same-origin, `credentials: 'same-origin'`, relying on the
+server's session cookie.
+
+| Purpose | Call |
+|---|---|
+| List waypoint templates (all providers) | `GET /signalk/v2/api/resources/templates?resourceType=waypoints` |
+| List this plugin's templates | `GET /signalk/v2/api/resources/templates?resourceType=waypoints&provider=signalk-resource-template-manager` |
+| Create / replace | `PUT /signalk/v2/api/resources/templates/<encoded key>?provider=signalk-resource-template-manager` |
+| Delete | `DELETE /signalk/v2/api/resources/templates/<encoded key>?provider=signalk-resource-template-manager` |
+| Symbols | `GET /signalk/v2/api/resources/symbols` |
+| Unit categories | `GET /signalk/v1/unitpreferences/categories` and `GET /signalk/v1/unitpreferences/custom-categories` |
+| Unit preferences | `GET /signalk/v1/unitpreferences/active` |
+| Waypoint usage count | `GET /signalk/v2/api/resources/waypoints` |
+
+- Keys are URL-encoded with `encodeURIComponent` (colons become `%3A`; the
+  server decodes the path segment).
+- **Writes always pass `provider=signalk-resource-template-manager`.** Without
+  it a new key goes to the server's *default* provider for `templates`, which
+  is whichever plugin registered that type first.
+- **Templates from other providers are read-only in the UI.** A template is
+  editable only when its key appears in this plugin's own listing. Others are
+  shown with their `$source`, can be viewed (JSON tab, read-only) and used as
+  the source of *New → Start from*, but not edited or deleted here. (The server
+  routes a write to an existing key to the provider that owns it, so an edit
+  here would land in the other plugin.)
+- A 401/403 on a write shows "Log in to Signal K with a user that can write
+  resources"; the list stays readable when only writes are refused. A 401/403
+  on a read (a server that does not allow anonymous reads) shows "Log in to
+  Signal K to see the templates".
+- When the symbols or unit-preferences requests fail, the app still works:
+  the symbol picker shows only built-in icons, the category picker offers the
+  built-in core list (§7.4), and number limits show in each category's base
+  unit.
+
+### 7.2 List view
+
+- One card per waypoint template: icon preview, name, id, property count ("6 properties"), and a
+  "read-only · `<$source>`" badge for other providers' templates.
+- Actions: **New**, **Import**, **Export** (all of this plugin's templates);
+  per card **Edit** (own only), **Delete** (own only), **Export**.
+- Empty state: a short explanation and a **New** button.
+
+### 7.3 New → Start from
+
+- Choices: **Blank**, or a copy of any listed template (own or another
+  provider's). No predefined gallery. On a fresh install only *Blank* exists.
+- The user enters a **Template name** (the template `name`), a namespace
+  (default `custom`) and an id, which follows the template name until typed
+  (§4.1). The UI labels the template `name` "Template name" everywhere. If the key already exists in the
+  merged listing, create and save are blocked with "A template with id
+  `<id>` already exists — choose a different id."
+- A copy takes every member of the source except `id`, `name`, `$source` and
+  `timestamp`; it gets the new name and id. The namespace still defaults to
+  `custom`, not the source's. This also covers
+  "Duplicate" and "change an id".
+
+### 7.4 Editor
+
+Two panes side by side on desktop (≥ 900 px), stacked on narrower screens,
+usable at 360 px wide. The editor bar holds, left to right, **Preview**, the
+**Form / JSON** toggle (§7.8), **Cancel** and **Save**; they are always
+visible.
+
+**Pane 1 — Details**
+
+- Template name (the template `name`; required; editable at any time).
+- Namespace and Id: editable until the first save (same rules as §7.3; the
+  id still follows the name until typed), then locked and shown read-only as
+  `<namespace>:<id>` with a note that waypoints store it. In the JSON tab an
+  unsaved template may set any namespaced `id`.
+- Resource type: fixed `waypoints`, shown read-only.
+- Description (optional, multi-line).
+- Icons (§7.6).
+
+**Pane 2 — Properties**
+
+An ordered list of property rows (one per field of the waypoint's details).
+The order of rows is the order of `schema.properties` (= form order). Rows
+reorder by drag and by keyboard (move up / move down buttons, for touch and
+accessibility). Dragging reorders live: the dragged row takes a neighbour's
+place as soon as the pointer crosses that neighbour's middle. Dropping
+outside the list or pressing Escape puts the rows back as they were.
+
+The list opens with a fixed, greyed-out **Waypoint Name** entry ("`name` ·
+Text"): a reminder that every waypoint has a name whatever its template.
+It is not a property of the template, has no controls, cannot be moved, and
+nothing can be dragged above it.
+
+Each row's editor expands and collapses from its header. A collapsed row shows
+its label, property name, kind and whether it is required, plus a ⚠ marker
+when it has a problem. When a saved template opens, every row is collapsed; a
+new template (blank or a copy) and an added property start expanded. A row
+keeps its state across a save. The state is never stored.
+
+Each row, in this order: **label** (`title`), **property name** (the key),
+**description**, **kind**, the kind-specific settings below (directly under
+the kind), and last, on one line, **required** and **show in summary**:
+
+| Kind | Writes | Extra settings |
+|---|---|---|
+| Text | `type: "string"` | optional max length → `maxLength` |
+| Choice | `type: "string"`, `enum` | the choice list: add, edit, delete, reorder; at least one choice, no duplicates, no empty choice |
+| Number | `type: "number"` | category → `x-sk-category`; optional min / max → `minimum` / `maximum` |
+| Whole number | `type: "integer"` | optional min / max |
+| Yes/No | `type: "boolean"` | — |
+
+- **Add property** collapses the row that was last (if expanded), then
+  appends an expanded row with an empty label (property name `field`, or
+  `field2`, … if taken) and puts the cursor in its Label.
+- Property name: derived from the label as camelCase of its ASCII letters and digits
+  ("Minimum depth" → `minimumDepth`, "VHF channel" → `vhfChannel`) while the
+  field is unsaved; editable while unsaved. Once saved it no longer follows
+  the label and is **locked**: a padlock button left of the input unlocks it
+  for renaming. Clicking the padlock again locks it and restores the saved
+  name. Saving locks every saved name again; the lock state is never stored. A typed key (on a new field, or a saved one the user renames) must
+  be unique within the template, match `^[A-Za-z][A-Za-z0-9_]*$`, and not be
+  reserved (§5 error 7); `name` / `description` / `type` give a warning. An
+  unchanged saved key that falls outside this grammar (for example
+  `seamark:harbour:category`, #3407 §1.8) is valid and kept as it is.
+- Unlocking a saved property name shows, under the field: "Renaming
+  “`<old>`” loses any data waypoints stored under it." Once the name differs,
+  that becomes, under the field and in the editor's warning list: "Renamed
+  from “`<old>`”: any data waypoints stored under “`<old>`” will be lost."
+  (Waypoints keep the old key in their bag, but the template no longer
+  describes it.) Changing it back, or locking it, clears the rename.
+- Required writes the key into `schema.required`; unchecking removes it.
+- Show in summary writes `summary` **in field order**: toggling rebuilds
+  `summary` as the summary-flagged fields in their current row order.
+  `required` is rebuilt the same way. A list whose members did not change
+  keeps its original order, so an untouched template round-trips exactly;
+  entries naming no declared field are kept at the end.
+- Min ≤ max when both are set. Integer min/max must be integers.
+- A property the editor cannot author is shown as a locked row ("edit in
+  JSON"): a `type` that is not one of the five kinds (nested `object` /
+  `array`, a type list, none), `readOnly: true`, an `enum` that is not a list
+  of strings on a string, or a keyword that changes what the value is
+  (`format`, `const`, `oneOf`, `anyOf`, `allOf`, `not`, `$ref`, `if`,
+  `items`, `properties`). It keeps its
+  position and its full definition on save, and it may still be reordered or
+  deleted.
+- For an authored kind, keywords the row does not manage (for example
+  `pattern` on a Text field, `default`, `examples`, `x-` keywords) are kept
+  untouched on save.
+
+**Number categories and units.** A number that holds a physical quantity
+declares `x-sk-category`: a Signal K Unit Preferences category such as
+`depth`, `speed` or `temperature`. The unit is implied by the category: the
+value is stored in that category's base unit, and clients display it in the
+user's preferred unit for that category. There is no unit keyword; the
+template never names a unit.
+
+- The Number row's **category** picker lists, in this order:
+  1. the server's core categories: `coreCategories` from
+     `GET /signalk/v1/unitpreferences/categories`, in the server's order;
+  2. the user's custom categories: the keys of
+     `GET /signalk/v1/unitpreferences/custom-categories`;
+  3. **(none)** — a plain number; no `x-sk-category` is written.
+
+  Categories that are not numeric quantities are left out: `dateTime`,
+  `epoch`, `unitless`, `boolean`. (`dataSize`, base unit bytes, is a
+  quantity and is offered.)
+- Each entry shows the category's base unit beside its name, for example
+  "Depth — m", "Volume rate — m3/s", "Memory — MB". A core category's base
+  unit comes from `categoryToBaseUnit`; a custom category's from its
+  definition in `custom-categories`. Core names are shown humanised
+  ("volumeRate" → "Volume rate"); custom names are shown as written.
+- The list is fetched live each time the editor opens. When the categories
+  request fails, the picker offers a built-in list of the core numeric
+  categories and their base units (`FALLBACK_CORE_CATEGORIES` in
+  `src/shared/units.ts`, matching the server's `categories.json`); a failed
+  custom-categories request adds nothing.
+- `src/shared/units.ts` holds only that fallback list, the set of
+  non-quantity categories, and helpers (build the picker list from the two
+  responses, label a category, classify a stored value). There is no
+  quantity → unit table.
+- Min and max are **shown and entered in the user's preferred unit** for the
+  field's category, converted with that category's `formula` /
+  `inverseFormula` from `GET /signalk/v1/unitpreferences/active`, and stored
+  in the base unit. When the active preset has no entry for the category (a
+  custom category the preset does not cover, for example), min and max are
+  shown in the base unit with the base-unit symbol.
+- Formulas are evaluated by `web/src/lib/formula.ts`, a small parser for
+  numbers (including exponent notation), the variable `value`, `+ - * / ^`,
+  unary minus and parentheses. No `eval`, no `Function`. A formula outside
+  that grammar (the server's duration formatters, for example) makes the field
+  fall back to base-unit display with the base-unit symbol.
+- A field whose `x-sk-category` is not in the picker list is kept as it is:
+  - not known to the server: shown as "Unknown category (`<name>`)";
+  - known but not a quantity (`boolean`, say): shown as
+    "Not a quantity (`<name>`)".
+
+  In both cases min and max are shown and entered in raw stored units,
+  unconverted, and the category is not changed unless the user picks a new
+  one.
+- When the categories request has failed, a custom category stored on a field
+  shows as "Unknown category" until the list loads; it is still kept.
+- Whole number rows have no category picker. An `x-sk-category` already on an
+  integer property (written by another tool) is kept, shown read-only beside
+  the kind, and that row's min/max are shown in raw stored units.
+- Nothing reads, writes or special-cases any other unit keyword. Any other
+  `x-` keyword on a property is kept untouched under the round-trip rule
+  (§7.5).
+
+**Preview popup**
+
+The **Preview** button opens a popup (closed with **Close** or Escape). In the
+JSON tab it previews the JSON text as typed, or says why it cannot. The popup
+has two group boxes: **Input form** (the Name box and the Details form) and
+**Chartplotter listing** (the waypoint card). Typing in the popup never moves
+the focus out of the field being typed in.
+
+- The **Details form** exactly as a client renders it from the schema, using
+  `@rjsf/core` with `@rjsf/validator-ajv8` (the same form library as the
+  Signal K admin UI). It renders the current, unsaved schema.
+- Each field shows its label, then its input, then its description (if
+  any), then any validation message.
+- Above the template's properties, a **Name** box (placeholder "Waypoint
+  name", no description) stands in for the waypoint's own `name`, which every waypoint has
+  whatever its template. It is not a template property and is never written
+  to the template; the waypoint card shows it as the sample name.
+- Number fields with a known `x-sk-category` use a custom widget that shows
+  and accepts the value in the user's preferred unit for that category, with
+  the unit symbol, and keeps the form data in the base unit — what a
+  conforming client is expected to do. Fields with an unknown or
+  non-quantity category, or none, use the plain number widget.
+- Below the form, a **waypoint card**: the default icon, the Name typed
+  above (or "Sample waypoint"), the template name, and the summary line built
+  from the `summary` fields' current form values (numbers in the user's
+  units, booleans as Yes/No, empty values omitted).
+- The preview's form data is scratch state: it is kept while the editor is
+  open, so values typed in one opening are there in the next, and is never
+  saved.
+
+### 7.5 Fields the editor does not author
+
+Preserved verbatim, never dropped (#3407 §1.9): nested `object` / `array`
+properties, `readOnly` properties, unknown keywords, unknown template members,
+and `schema` keywords other than `type`, `properties` and `required` (for
+example `$schema`, `title`, `description`, `x-` keywords).
+
+### 7.6 Icons
+
+Two settings, matching the two template members (#3077 §1.3):
+
+- **Allowed icons** (`icons`): radio **Any** (member absent) / **Only these**
+  (a picked list). One entry means *fixed*, several *constrained*; the UI
+  explains the effect next to the control.
+- **Default icon** (`icon`): with *Only these*, a choice among the allowed
+  list's concrete entries; with *Any*, a free choice from the picker. The
+  editor requires a default icon before save: it is what a template-unaware
+  client draws (written to `skIcon` by providers of structured waypoints).
+
+**Picker sources**
+
+1. **Built-in icons** — the Freeboard-SK waypoint pin (`waypoint`) and the 20
+   POI icons (`anchorage`, `boatramp`, `bridge`, `business`, `dam`,
+   `dive-site`, `dock`, `ferry`, `fuel`, `hazard`, `inlet`, `lock`, `marina`,
+   `navigation-structure`, `notice-to-mariners`, `radio-call-point`,
+   `transhipment-dock`, `tunnel`, `turning-basin`, `waterway-guage`). Stored
+   as **bare ids** (shared vocabulary), so each client draws its own icon and
+   a provider override applies automatically. The AtoN, whale, POB and
+   start-boat / start-pin icons are **not** offered.
+2. **Symbols API** — symbols whose `roles` include `waypoint` by default; a
+   **Show all** toggle lists every symbol whatever its roles. Any namespace may
+   be picked. A picked symbol is stored as its first `custom:` alias if it has
+   one, otherwise its first alias.
+
+**Preview images**
+
+- A built-in id renders the copied SVG from `web/src/icons/`, **unless** the
+  Symbols API has a symbol carrying the alias `fsk:<id>`, in which case the
+  preview shows that symbol's `url` (that is what Freeboard-SK draws).
+- A qualified alias renders the matching symbol's `url`; an unresolvable one
+  shows a neutral "missing symbol" placeholder with the reference text. Never
+  drop it.
+- Symbol images load with `<img src>`; SVG is never injected into the DOM.
+
+**Patterns (round-trip only).** An `icons` entry containing `*` is a glob
+(`*` the only wildcard; with `:` it matches the full `namespace:id`, without
+it matches the id in any namespace). v1 does not author patterns. Existing
+patterns are shown as read-only chips ("pattern, edit in JSON"), kept in their
+original position in `icons` on save, and never removed by the picker. When a
+template has patterns, the *Any* radio is disabled (switching to *Any* would
+drop them); the user removes them in the JSON tab. The glob matcher in
+`src/shared/glob.ts` is used only for validation warning 4.
+
+### 7.7 Copied Freeboard-SK icons
+
+- The 21 SVGs are copied from Freeboard-SK (`src/assets/img/poi/*.svg` and
+  `src/assets/img/waypoints/waypoint.svg`) into `web/src/icons/`, and the id
+  list into `web/src/lib/builtinIcons.ts` (with each icon's display label,
+  plus scale/anchor for the card preview: POI 0.65 / [1, 37], pin 1 / [12, 24]).
+- No runtime dependency on Freeboard-SK's files or URLs.
+- Freeboard-SK is Apache-2.0. `web/src/icons/NOTICE.md` records the source
+  repository, the commit copied from, and the license; `README.md` carries a
+  one-line attribution.
+
+### 7.8 JSON tab
+
+- Shows the template as pretty-printed JSON (without `$source` / `timestamp`).
+- Editable for own templates, read-only for others'.
+- Switching back to Form, or saving, parses and validates (§5). Parse errors
+  and validation errors keep the user on the JSON tab with the messages shown.
+- `resourceType` and `id` cannot be changed here after the first save (an
+  attempt is a validation error in the UI: "id is locked; use New → Start
+  from").
+
+### 7.9 Change safety
+
+- **Delete template**, **delete a field**, or **change a field's kind** on a
+  saved template: confirm dialog stating the count of waypoints whose `type`
+  equals the template id, worded "at least N waypoints use this template"
+  (providers that answer only positioned queries are not counted). If the
+  count request fails, the dialog says the count is unavailable and still
+  allows the action.
+- The dialogs explain that existing waypoints keep their data (the bag is
+  open); a deleted field's values simply stop being described.
+- Ids are locked, so a template never orphans its waypoints. Saved property
+  names may be renamed, with the data-loss warning in §7.4.
+- Leaving the editor with unsaved changes asks for confirmation.
+
+### 7.10 Import and export
+
+- **Export** downloads a `.json` file whose content is a listing-shaped object
+  `{ "<key>": template, … }` without `$source` / `timestamp`. Export from the
+  list toolbar exports all of this plugin's waypoint templates; per-card
+  export exports one.
+- **Import** accepts a listing-shaped object, a single template object, or an
+  array of templates. Each template is stripped of `$source` / `timestamp` and
+  validated. The import dialog lists each one with its status: new, replaces
+  an own template, conflicts with another provider's template (skipped), or
+  invalid (with errors). The user confirms; replacements need an explicit
+  per-item tick.
+- Import writes each accepted template with `PUT` and reports per-item
+  success or failure.
+
+### 7.11 Look and feel
+
+- Follows the Signal K admin UI's light/dark preference via
+  `prefers-color-scheme`.
+- No external fonts or CDNs; everything is bundled.
+- Every control reachable by keyboard; labels on all inputs.
+
+## 8. Engineering rules
+
+- Server code: no `any`; `strict` TypeScript.
+- Only the Resources API for template CRUD (§6.2).
+- Never drop data the editor did not write (§7.5, §7.6).
+- `console.log` is not used on the server: `app.debug` for tracing,
+  `app.error` for problems.
+- Build scripts log to stderr only.
+- No version bumps in contributor PRs; maintainers own versioning.
+
+## 9. Test plan
+
+`npm test` builds the server, compiles `src/shared/` and `web/src/lib/` to a
+throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
+`node --test test/`. It must pass on Node 22 and 24.
+
+### 9.1 Contract (`src/shared/`)
+
+- `key`: split at the first colon (`waypoints:custom:marina`,
+  `waypoints:marina`, `notes:a:b:c`); join is the inverse; reject empty parts,
+  `resourceType` with `:`, ids with whitespace, `/`, `\`, NUL, leading or
+  trailing `:`, bad namespace characters.
+- `validate`: one test per error 1–11 and warning 1–4 in §5; a valid template
+  produces no errors and no warnings; `additionalProperties: true` and absent
+  both pass; `coordinatesMeta` is an error for routes only; `skipper`,
+  `skiff`, `sky` are not reserved; `skIcon`, `skType` are.
+- `glob`: `custom:poi_*`, `poi_*` ≡ `*:poi_*`, exact match, no regex
+  metacharacter leaks.
+- `units`: the picker list keeps the server's core order and appends custom
+  categories with their own base units; non-quantity categories (`dateTime`,
+  `epoch`, `unitless`, `boolean`) are left out and `dataSize` is kept; a
+  failed or malformed categories response falls back to the built-in core
+  list, which contains no non-quantity category; a malformed custom response
+  adds nothing; labels humanise core names and keep custom names; a stored
+  value classifies as none / known / not a quantity / unknown.
+
+### 9.2 Provider and store
+
+- Create, get, replace, delete round trip; `timestamp` changes on replace;
+  `$source` / `timestamp` in a request body are ignored.
+- `listResources({ resourceType: 'waypoints' })` filters; no query returns all;
+  unknown query keys are ignored.
+- `getResource` with a property path returns the nested value; unknown key and
+  unknown path reject with `code: 'ENOENT'`; `deleteResource` of an unknown key
+  rejects with `code: 'ENOENT'`.
+- Every validation error rejects `setResource` and leaves storage unchanged.
+- Unknown members and keywords survive a write and read verbatim.
+- File names: keys differing only in case map to different files; a key with
+  colons produces a hex file name; reload from disk reproduces the same
+  listing; a corrupt file and a file whose key does not match its name are
+  skipped, not fatal.
+- Writes are atomic (no partial file left on a simulated failure of the write
+  step).
+- Provider methods reject cleanly while the plugin is stopped, and work again
+  after restart without re-registering.
+
+### 9.3 Web app logic (`web/src/lib/`)
+
+- `slug`: name → slug cases (spaces, punctuation, accents, empty result).
+- `templateId`: namespace defaults to `custom`; the id follows the name until
+  typed, then stays; a draft from an existing id (bare id → empty namespace);
+  namespace and id errors.
+- `fieldKey`: label → key cases; collision handling within a template.
+- Schema ↔ field-model mapping: each authored kind round-trips; a locked row
+  (nested, `readOnly`, `format`, …) round-trips byte-for-byte; unmanaged
+  keywords on an authored kind survive; property order survives; `required`
+  and `summary` rebuild in field order.
+- Icons model: Any ↔ list; patterns keep their position and are never
+  removed by picker edits; default-icon rules.
+- `formula`: the shipped arithmetic formulas (multiplication, temperature
+  offsets with parentheses, `^` powers, exponent literals) evaluate correctly;
+  non-arithmetic formulas and anything with identifiers other than `value` are
+  refused (no code execution).
+- Unit display: base unit ↔ preferred round trip for min/max per category;
+  base-unit display when preferences are unavailable or the preset has no
+  entry for the category; raw stored units for unknown and non-quantity
+  categories.
+- Schema ↔ field-model mapping for categories: picking a category writes
+  `x-sk-category` only; (none) removes it; an unknown category, an integer's
+  category and any other `x-` keyword round-trip unchanged.
+- Import parser: the three accepted shapes; stripping `$source` /
+  `timestamp`; classification new / replace / conflict / invalid.
+
+### 9.4 Manual checks (Phase 3, independent server instance)
+
+Run against a Signal K server instance of your own (own port, own config
+directory), never a shared one.
+
+1. Plugin enabled on first start without configuration; status shows
+   "0 templates".
+2. Create a template from Blank with one field of each kind, a Choice list, a
+   Depth field with min/max, an allowed-icons list and a default icon. Save.
+   `GET /signalk/v2/api/resources/templates?resourceType=waypoints` returns it
+   with `x-sk-category: "depth"` and min/max in metres.
+3. Switch the server's unit preset (metric ↔ imperial); reload; min/max show
+   in the new units and are unchanged in storage.
+4. Add a custom unit category in the admin UI; reload; it appears in the
+   category picker with its base unit. Save a field with it; remove the
+   category on the server; reload; the field shows "Unknown category" and its
+   `x-sk-category` is unchanged after a save.
+5. New → Start from the saved template; the copy has a new id; both exist.
+6. Reorder fields; the preview form and the stored `properties` order follow.
+7. Toggle summary on two fields; the waypoint card shows them.
+8. JSON tab: add an unknown member and an `icons` pattern; save; reopen in the
+   form; edit a field; save; both are still there.
+9. Create a waypoint with `type` set to the template id (via the API), then
+   delete a field and the template: the dialogs report "at least 1".
+10. Upload a symbol with role `waypoint` (any symbol provider); it appears in
+   the picker; picked, it is stored as a qualified alias. Add a symbol with an
+   `fsk:marina` alias; the built-in `marina` preview shows it.
+11. Export, delete, import the file; the template is restored.
+12. Phone width (360 px): every pane usable, nothing scrolls sideways.
+13. Log out (or use a read-only user): listing works where the server allows
+    reads (otherwise it shows the read log-in message), and save shows the
+    write log-in message.
+
+## 10. Open questions
+
+None.
