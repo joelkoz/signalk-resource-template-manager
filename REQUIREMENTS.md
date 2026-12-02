@@ -496,8 +496,9 @@ the focus out of the field being typed in.
   the editor shows raw), use the plain number widget.
 - Below the form, a **waypoint card**: the default icon, the Name typed
   above (or "Sample waypoint"), the template name, and the summary line built
-  from the `summary` fields' current form values (numbers in the user's
-  units, booleans as Yes/No, empty values omitted).
+  from the `summary` fields' current form values (number fields with a known
+  category in the user's units, whole numbers as entered, booleans as Yes/No,
+  empty values omitted): the same values the form above shows.
 - The preview's form data is scratch state: it is kept while the editor is
   open, so values typed in one opening are there in the next, and is never
   saved.
@@ -735,4 +736,9 @@ directory), never a shared one.
 
 ## 10. Open questions
 
-None.
+1. **A `.` in a template id.** The server publishes resource changes as the
+   delta path `resources.templates.<key>`, so an id such as `custom:poi.v2`
+   gives a path that clients splitting on `.` read wrongly. The plugin follows
+   the contract and accepts `.` today. Whether ids should forbid it is a
+   question for #3407, not a local rule; raise it there before changing
+   `idError`.

@@ -116,7 +116,7 @@ test('listResources filters by resourceType and ignores other query keys', async
   await m.setResource('2024:custom:y', { resourceType: '2024', id: 'custom:y', name: 'Y', schema: { type: 'object' } })
   assert.deepEqual(Object.keys(await m.listResources({ resourceType: 2024 })), ['2024:custom:y'])
   assert.deepEqual(await m.listResources({ resourceType: true }), {})
-  assert.equal(Object.keys(await m.listResources({ resourceType: null })).length, 3)
+  assert.deepEqual(await m.listResources({ resourceType: null }), {})
   const listed = (await m.listResources({}))[KEY]
   assert.equal(listed.$source, 'signalk-resource-template-manager')
 })

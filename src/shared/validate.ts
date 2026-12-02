@@ -82,7 +82,8 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
           const prop = (schema.properties as Record<string, unknown>)[p]
           if (isObject(prop) && prop[CATEGORY_KEYWORD] !== undefined) {
             const category = String(prop[CATEGORY_KEYWORD])
-            if (prop.type !== 'number' && prop.type !== 'integer') {
+            const types = Array.isArray(prop.type) ? prop.type : [prop.type]
+            if (!types.includes('number') && !types.includes('integer')) {
               warnings.push(`Field "${p}": ${CATEGORY_KEYWORD} applies only to number fields`)
             } else if (NON_QUANTITY_CATEGORIES.has(category)) {
               warnings.push(`Field "${p}": ${CATEGORY_KEYWORD} "${category}" is not a physical quantity`)

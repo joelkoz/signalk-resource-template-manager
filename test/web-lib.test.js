@@ -3,14 +3,14 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const L = '../.test-build/web/src/lib/'
 const { compileFormula } = require(L + 'formula.js')
-const { makeConverter, displayNumber, formatForDisplay } = require(L + 'unitDisplay.js')
+const { makeConverter, displayNumber, formatForDisplay, convertsUnits } = require(L + 'unitDisplay.js')
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
 const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, withKind, labelPatch } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
-const { copyTemplate, blankTemplate, templateShapeError, usableListing } = require(L + 'templates.js')
+const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription } = require(L + 'templates.js')
 const { isDirty } = require(L + 'editorState.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
 
@@ -533,4 +533,23 @@ test('fields: a property named __proto__ survives a form save', () => {
   assert.deepEqual(Object.keys(out.schema.properties), ['__proto__', 'b'])
   assert.equal(Object.getPrototypeOf(out.schema.properties), Object.prototype)
   assert.equal(JSON.stringify(out), JSON.stringify(t))
+})
+
+test('templates: an unchanged description is left exactly as stored', () => {
+  const base = { resourceType: 'waypoints', id: 'x:y', name: 'Y', schema: { type: 'object' } }
+  assert.equal(withDescription({ ...base, description: '' }, '').description, '')
+  assert.equal(withDescription({ ...base, description: 5 }, '').description, 5)
+  assert.equal('description' in withDescription(base, ''), false)
+  assert.equal(withDescription({ ...base, description: 'a' }, 'b').description, 'b')
+  assert.equal('description' in withDescription({ ...base, description: 'a' }, ''), false)
+  assert.equal(withDescription({ ...base, description: 5 }, 'typed').description, 'typed')
+})
+
+test('unitDisplay: only number fields with a known category convert', () => {
+  const cats = quantityCategories(undefined, undefined)
+  assert.equal(convertsUnits({ type: 'number', 'x-sk-category': 'depth' }, cats), true)
+  assert.equal(convertsUnits({ type: 'integer', 'x-sk-category': 'depth' }, cats), false)
+  assert.equal(convertsUnits({ type: 'number', 'x-sk-category': 'nope' }, cats), false)
+  assert.equal(convertsUnits({ type: 'number' }, cats), false)
+  assert.equal(convertsUnits(undefined, cats), false)
 })

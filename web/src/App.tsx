@@ -123,10 +123,9 @@ export function App() {
       {loadError && <p className="error banner" role="alert">{loadError}</p>}
       {listing.unusable.length > 0 && (
         <p className="warning banner">
-          {listing.unusable.length === 1
-            ? '1 template from another provider is malformed and is not shown: '
-            : `${listing.unusable.length} templates from other providers are malformed and are not shown: `}
-          {listing.unusable.join(', ')}
+          {listing.unusable.length === 1 ? '1 template is' : `${listing.unusable.length} templates are`} malformed
+          and not shown:{' '}
+          {listing.unusable.map((k) => (listing.own.has(k) ? `${k} (this plugin's store)` : k)).join(', ')}
         </p>
       )}
       {notice && (

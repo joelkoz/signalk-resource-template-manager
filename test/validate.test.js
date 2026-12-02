@@ -143,6 +143,7 @@ test('warning 6: x-sk-category on a field that is not a number', () => {
   assert.deepEqual(r.errors, [])
   assert.deepEqual(r.warnings, ['Field "vhfChannel": x-sk-category applies only to number fields'])
   assert.deepEqual(check((t) => (t.schema.properties.vhfChannel = { type: 'integer', 'x-sk-category': 'depth' })).warnings, [])
+  assert.deepEqual(check((t) => (t.schema.properties.vhfChannel = { type: ['number', 'null'], 'x-sk-category': 'depth' })).warnings, [])
 })
 
 test('warning 7: x-sk-category that is not a physical quantity', () => {

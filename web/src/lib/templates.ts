@@ -49,3 +49,19 @@ export function usableListing<T>(all: Record<string, T>): { usable: Record<strin
   }
   return { usable, unusable }
 }
+
+/**
+ * The template with the Details-pane description applied. `value` is what the
+ * pane shows: the stored description when it is a string, else ''. When the
+ * user has not changed it, the stored member is left exactly as it was (an
+ * empty string, or a non-string written by another tool); otherwise an empty
+ * value removes the member.
+ */
+export function withDescription<T extends Template>(t: T, value: string): T {
+  const shown = typeof t.description === 'string' ? t.description : ''
+  if (value === shown) return t
+  const out = { ...t }
+  if (value) out.description = value
+  else delete out.description
+  return out
+}

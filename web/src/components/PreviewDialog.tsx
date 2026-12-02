@@ -8,7 +8,7 @@ import { Component, ReactNode } from 'react'
 import { Template } from '../../../src/shared/types'
 import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { ServerData, useServerData } from '../context'
-import { formatForDisplay, makeConverter } from '../lib/unitDisplay'
+import { convertsUnits, formatForDisplay, makeConverter } from '../lib/unitDisplay'
 import { IconImage } from './IconImage'
 import { Modal } from './Modal'
 import { NumberInput } from './NumberInput'
@@ -52,9 +52,7 @@ class PreviewBoundary extends Component<{ children: ReactNode }, { error?: strin
 function uiSchemaFor(template: Template, server: ServerData): UiSchema {
   const ui: UiSchema = { 'ui:submitButtonOptions': { norender: true } }
   for (const [key, prop] of Object.entries(template.schema.properties ?? {})) {
-    // Number fields only: a whole-number field shows its limits raw in the
-    // editor, and a converted value would rarely be a whole number.
-    if (prop?.type === 'number' && categoryStatus(prop[CATEGORY_KEYWORD], server.categories).kind === 'known') {
+    if (convertsUnits(prop, server.categories)) {
       ui[key] = { 'ui:widget': UnitWidget }
     }
   }
@@ -70,6 +68,7 @@ function summaryText(template: Template, data: Record<string, unknown>, server: 
       const label = typeof props[key]?.title === 'string' && props[key].title ? props[key].title : key
       if (typeof v === 'boolean') return `${label}: ${v ? 'Yes' : 'No'}`
       if (typeof v === 'number') {
+        if (!convertsUnits(props[key], server.categories)) return `${label}: ${formatForDisplay(v)}`
         const c = makeConverter(categoryStatus(props[key]?.[CATEGORY_KEYWORD], server.categories), server.activeUnits)
         return `${label}: ${formatForDisplay(c.toDisplay(v))}${c.symbol ? ` ${c.symbol}` : ''}`
       }

@@ -11,7 +11,7 @@ import { newKeyError } from '../lib/fieldKey'
 import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, keyIsNew, renameWarning, rowError } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
 import { isDirty } from '../lib/editorState'
-import { templateShapeError } from '../lib/templates'
+import { templateShapeError, withDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
 import { FieldsPane } from './FieldsPane'
@@ -55,9 +55,7 @@ function stateFrom(t: Template, saved: boolean): State {
 }
 
 function compose(s: State, id: string): Template {
-  const t: Template = { ...s.base, id, name: s.name }
-  if (s.description) t.description = s.description
-  else delete t.description
+  const t = withDescription({ ...s.base, id, name: s.name }, s.description)
   return applyIcons(applyFields(t, s.fields), s.icons)
 }
 

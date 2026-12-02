@@ -38,9 +38,9 @@ export function createProviderMethods(hooks: ProviderHooks): ResourceProviderMet
     listResources: async (query) => {
       const store = hooks.getStore()
       // The server JSON-parses query values, so ?resourceType=2024 arrives
-      // as a number; compare as text.
+      // as a number and ?resourceType=null as null; compare as text.
       const raw = query?.resourceType
-      const resourceType = raw === undefined || raw === null ? undefined : String(raw)
+      const resourceType = raw === undefined ? undefined : String(raw)
       const result: Record<string, unknown> = {}
       for (const entry of store.list()) {
         if (resourceType !== undefined && entry.template.resourceType !== resourceType) {

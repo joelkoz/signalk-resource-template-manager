@@ -76,7 +76,11 @@ export function IconsSection({ model, onChange }: Props) {
         <p className="hint">What a chartplotter that does not know this template draws.</p>
         {model.mode === 'only' ? (
           choices.length === 0 ? (
-            <p className="muted">Add an allowed icon first.</p>
+            <p className="muted">
+              {model.entries.length === 0
+                ? 'Add an allowed icon first.'
+                : 'The allowed list holds only patterns: add an icon to it to choose a default.'}
+            </p>
           ) : (
             <div className="icon-row" role="radiogroup" aria-label="Default icon">
               {choices.map((ref) => (

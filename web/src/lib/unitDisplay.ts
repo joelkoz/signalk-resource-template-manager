@@ -1,7 +1,7 @@
 // Converts a number field's stored value (the category's base unit) to and
 // from the user's preferred unit, using GET /signalk/v1/unitpreferences/active.
 
-import { CategoryStatus } from '../../../src/shared/units'
+import { CATEGORY_KEYWORD, CategoryStatus, categoryStatus, QuantityCategory } from '../../../src/shared/units'
 import { compileFormula } from './formula'
 
 export interface Converter {
@@ -60,4 +60,15 @@ export function formatForDisplay(n: number): number {
 /** Rounds away floating-point noise from a conversion (10 significant digits). */
 export function displayNumber(n: number): number {
   return Number.isFinite(n) ? Number(n.toPrecision(10)) : n
+}
+
+/**
+ * Whether the preview shows a property's value in the user's unit: number
+ * fields with a known category only. Whole-number fields stay raw (the editor
+ * shows their limits raw, and a converted value is rarely a whole number).
+ */
+export function convertsUnits(prop: unknown, categories: readonly QuantityCategory[]): boolean {
+  if (typeof prop !== 'object' || prop === null) return false
+  const p = prop as Record<string, unknown>
+  return p.type === 'number' && categoryStatus(p[CATEGORY_KEYWORD], categories).kind === 'known'
 }
