@@ -26,6 +26,11 @@ does that as usual.
 - Import and export templates as JSON files.
 - Works on a phone or tablet as well as a desktop browser.
 
+## Requirements
+
+To create and edit waypoints that use your templates, you need a chartplotter
+that supports resource templates: **Freeboard-SK 3.6 or later**.
+
 ## Using it
 
 After installing, open **Resource Template Manager** from the Signal K
