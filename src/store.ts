@@ -21,7 +21,17 @@ export interface WriteOps {
 }
 
 const defaultOps: WriteOps = {
-  writeFileSync: (file, data) => fs.writeFileSync(file, data, 'utf8'),
+  // Flushed before the rename: on a power cut (common on boats) a renamed but
+  // unflushed file can come back empty, and the template would be lost.
+  writeFileSync: (file, data) => {
+    const fd = fs.openSync(file, 'w')
+    try {
+      fs.writeFileSync(fd, data, 'utf8')
+      fs.fsyncSync(fd)
+    } finally {
+      fs.closeSync(fd)
+    }
+  },
   renameSync: (from, to) => fs.renameSync(from, to)
 }
 
@@ -97,7 +107,10 @@ export class TemplateStore {
   put(key: string, template: Template): StoredTemplate {
     const previous = this.entries.get(key)
     let now = Date.now()
-    if (previous) now = Math.max(now, Date.parse(previous.timestamp) + 1)
+    // A hand-edited, unparseable timestamp is ignored rather than turned into
+    // an invalid date that would make every later write throw.
+    const before = previous ? Date.parse(previous.timestamp) : NaN
+    if (Number.isFinite(before)) now = Math.max(now, before + 1)
     const entry: StoredTemplate = {
       key,
       timestamp: new Date(now).toISOString(),

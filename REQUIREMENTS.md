@@ -209,10 +209,12 @@ message.
 
 ## 6. Provider
 
-`app.registerResourceProvider({ type: 'templates', methods })` once per process,
-with methods resolving the live store lazily (so they survive plugin
-stop/start, as in the server's other providers). If the server has no resource
-provider registry, log and continue.
+`app.registerResourceProvider({ type: 'templates', methods })` on **every**
+`start()`: the server unregisters a plugin's providers whenever the plugin
+stops (disable, restart, configuration save), and registering again replaces
+the old entry. The methods resolve the live store lazily and reject while the
+plugin is stopped. If the server has no resource provider registry, log and
+continue.
 
 | Method | Behaviour |
 |---|---|
@@ -652,8 +654,9 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   skipped, not fatal.
 - Writes are atomic (no partial file left on a simulated failure of the write
   step).
-- Provider methods reject cleanly while the plugin is stopped, and work again
-  after restart without re-registering.
+- Provider methods reject cleanly while the plugin is stopped. After the
+  server unregisters the plugin on stop, the next start registers the
+  provider again and the templates are served (two restart cycles).
 
 ### 9.3 Web app logic (`web/src/lib/`)
 

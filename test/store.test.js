@@ -57,6 +57,19 @@ test('timestamp changes on replace', () => {
   assert.ok(Date.parse(second) > Date.parse(first))
 })
 
+test('an unparseable stored timestamp does not block later writes', () => {
+  const dir = tmpDir()
+  const key = 'waypoints:custom:a'
+  const tdir = path.join(dir, 'templates')
+  new TemplateStore(dir).put(key, tpl('custom:a'))
+  const file = path.join(tdir, fileNameFor(key))
+  const stored = JSON.parse(fs.readFileSync(file, 'utf8'))
+  fs.writeFileSync(file, JSON.stringify({ ...stored, timestamp: 'not a date' }))
+  const s = new TemplateStore(dir)
+  const written = s.put(key, tpl('custom:a', { description: 'x' }))
+  assert.ok(Number.isFinite(Date.parse(written.timestamp)))
+})
+
 test('reload from disk reproduces the same listing', () => {
   const dir = tmpDir()
   const s = new TemplateStore(dir)

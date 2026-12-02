@@ -15,7 +15,6 @@ type App = ServerAPI & Partial<ResourceProviderRegistry> & {
 
 module.exports = (app: App): Plugin => {
   let store: TemplateStore | null = null
-  let providerRegistered = false
 
   const dataDir = (): string =>
     typeof app.getDataDirPath === 'function'
@@ -32,8 +31,9 @@ module.exports = (app: App): Plugin => {
     app.setPluginStatus(`${n} template${n === 1 ? '' : 's'}`)
   }
 
+  // Called on every start: the server unregisters a plugin's providers
+  // whenever it stops, and registering again replaces the old entry.
   const registerProvider = () => {
-    if (providerRegistered) return
     if (typeof app.registerResourceProvider !== 'function') {
       app.error('server has no resource provider registry; templates are not served')
       return
@@ -47,7 +47,6 @@ module.exports = (app: App): Plugin => {
           onChange: reportStatus
         })
       })
-      providerRegistered = true
     } catch (e) {
       app.error(`resource provider registration failed: ${(e as Error).message}`)
     }

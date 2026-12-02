@@ -15,13 +15,27 @@ function fakeApp() {
     debugs: [],
     errors: [],
     getDataDirPath: () => dir,
-    registerResourceProvider: (p) => app.providers.push(p),
+    // Like the server's registry: registering a type again replaces it.
+    registerResourceProvider: (p) => {
+      app.providers = app.providers.filter((q) => q.type !== p.type)
+      app.providers.push(p)
+    },
+    // What the server does after every plugin stop.
+    unRegister: () => {
+      app.providers = []
+    },
     setPluginStatus: (s) => app.status.push(s),
     setPluginError: () => {},
     debug: (m) => app.debugs.push(m),
     error: (m) => app.errors.push(m)
   }
   return app
+}
+
+/** Stops the plugin the way the server does: stop(), then unregister. */
+function stopLikeServer(app, plugin) {
+  plugin.stop()
+  app.unRegister()
 }
 
 function started() {
@@ -98,6 +112,11 @@ test('listResources filters by resourceType and ignores other query keys', async
     [KEY]
   )
   assert.deepEqual(await m.listResources({ resourceType: 'routes' }), {})
+  // the server JSON-parses query values: ?resourceType=2024 arrives as a number
+  await m.setResource('2024:custom:y', { resourceType: '2024', id: 'custom:y', name: 'Y', schema: { type: 'object' } })
+  assert.deepEqual(Object.keys(await m.listResources({ resourceType: 2024 })), ['2024:custom:y'])
+  assert.deepEqual(await m.listResources({ resourceType: true }), {})
+  assert.equal(Object.keys(await m.listResources({ resourceType: null })).length, 3)
   const listed = (await m.listResources({}))[KEY]
   assert.equal(listed.$source, 'signalk-resource-template-manager')
 })
@@ -140,21 +159,30 @@ test('warnings are logged and the write proceeds', async () => {
 test('unknown members and keywords survive write and read verbatim', async () => {
   const { app, plugin, m } = started()
   await m.setResource(KEY, marina())
-  plugin.stop()
+  stopLikeServer(app, plugin)
   plugin.start({}, () => {})
   const { $source, timestamp, ...stored } = await app.providers[0].methods.getResource(KEY)
   assert.deepEqual(stored, marina())
 })
 
-test('methods reject while stopped and work after restart without re-registering', async () => {
+test('methods reject while stopped; a restart registers the provider again', async () => {
   const { app, plugin, m } = started()
+  await m.setResource(KEY, marina())
   plugin.stop()
   await assert.rejects(m.listResources({}), /not running/)
   await assert.rejects(m.setResource(KEY, marina()), /not running/)
+  app.unRegister()
+  assert.equal(app.providers.length, 0)
   plugin.start({}, () => {})
   assert.equal(app.providers.length, 1)
-  await m.setResource(KEY, marina())
-  assert.equal(Object.keys(await m.listResources({})).length, 1)
+  assert.equal(app.providers[0].type, 'templates')
+  const again = app.providers[0].methods
+  assert.equal(Object.keys(await again.listResources({})).length, 1)
+  // a second restart cycle works the same way
+  stopLikeServer(app, plugin)
+  plugin.start({}, () => {})
+  assert.equal(app.providers.length, 1)
+  assert.equal(Object.keys(await app.providers[0].methods.listResources({})).length, 1)
 })
 
 test('returned templates are copies', async () => {
