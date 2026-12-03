@@ -19,6 +19,9 @@ does that as usual.
 - Create a template from scratch, or start from a copy of an existing one.
 - Fields: Text, Choice, Number (with a unit such as depth or speed), Whole
   number, Yes/No — with labels, descriptions, required flags and limits.
+  A template that replaces one of Freeboard-SK's built-in waypoint types
+  (for example `waypoint` or `pob`) can't make fields required: waypoints of
+  that type already exist without them.
 - Limits are shown in your own units (Signal K Unit Preferences).
 - Pick a default icon and the icons a waypoint of this kind may use, from the
   standard chart icons or your own symbols.

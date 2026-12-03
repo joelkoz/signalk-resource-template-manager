@@ -145,6 +145,8 @@ test('a validation error rejects and leaves storage unchanged', async () => {
   await assert.rejects(m.setResource(KEY, bad), /additionalProperties/)
   await assert.rejects(m.setResource('waypoints:custom:other', marina()), /does not match/)
   await assert.rejects(m.setResource(KEY, 'nope'), /JSON object/)
+  const override = { ...marina(), id: 'waypoint', schema: { ...marina().schema, required: ['minDepth'] } }
+  await assert.rejects(m.setResource('waypoints:waypoint', override), /built-in waypoint type/)
   assert.deepEqual(await m.getResource(KEY), before)
   await rejectsENOENT(m.getResource('waypoints:custom:other'))
 })

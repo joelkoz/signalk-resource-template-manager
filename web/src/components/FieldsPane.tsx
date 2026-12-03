@@ -2,6 +2,7 @@
 
 import { DragEvent, useRef, useState } from 'react'
 import { categoryLabel, categoryStatus, QuantityCategory } from '../../../src/shared/units'
+import { BUILTIN_REQUIRED_MESSAGE } from '../../../src/shared/builtins'
 import { useServerData } from '../context'
 import { keyWarning, newKeyError } from '../lib/fieldKey'
 import {
@@ -34,6 +35,8 @@ interface Props {
   readOnly: boolean
   /** Whether data entry offers the waypoint's description (`includeDescription`). */
   includeDescription: boolean
+  /** The template overrides a built-in waypoint type: no field may be required. */
+  builtinOverride: boolean
   onIncludeDescriptionChange: (include: boolean) => void
   onChange: (m: FieldModel) => void
   /** Asks before a destructive change to a saved field; calls `go` to proceed. */
@@ -59,6 +62,7 @@ export function FieldsPane({
   readOnly,
   includeDescription,
   onIncludeDescriptionChange,
+  builtinOverride,
   onChange,
   confirmSavedChange
 }: Props) {
@@ -116,6 +120,7 @@ export function FieldsPane({
   return (
     <section className="pane" aria-labelledby="fields-h">
       <h2 id="fields-h">Properties</h2>
+      {builtinOverride && <p className="hint">{BUILTIN_REQUIRED_MESSAGE}.</p>}
       {rows.length === 0 && <p className="muted">No properties yet. Waypoints of this kind will have no details.</p>}
       <ol
         className="rows"
@@ -233,6 +238,7 @@ export function FieldsPane({
               <RowEditor
                 row={row}
                 autoFocus={row.uid === addedUid}
+                requiredLocked={builtinOverride}
                 onReplace={(next) => setRows(rows.map((r) => (r.uid === row.uid ? next : r)))}
                 rows={rows}
                 resourceType={resourceType}
@@ -266,6 +272,8 @@ export function FieldsPane({
 interface RowProps {
   row: FieldRow
   autoFocus: boolean
+  /** Required cannot be set (a built-in override). */
+  requiredLocked: boolean
   /** Replaces the whole row (for changes that set several members). */
   onReplace: (row: FieldRow) => void
   rows: FieldRow[]
@@ -274,7 +282,7 @@ interface RowProps {
   onKindChange: (kind: Exclude<Kind, 'locked'>) => void
 }
 
-function RowEditor({ row, autoFocus, onReplace, rows, resourceType, onChange, onKindChange }: RowProps) {
+function RowEditor({ row, autoFocus, requiredLocked, onReplace, rows, resourceType, onChange, onKindChange }: RowProps) {
   const { categories, activeUnits } = useServerData()
   const id = (s: string) => `${row.uid}-${s}`
   const otherKeys = new Set(rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
@@ -383,7 +391,14 @@ function RowEditor({ row, autoFocus, onReplace, rows, resourceType, onChange, on
       )}
       <div className="inline-group">
         <label className="inline">
-          <input type="checkbox" checked={row.required} onChange={(e) => onChange({ required: e.target.checked })} /> Required
+          <input
+            type="checkbox"
+            checked={row.required}
+            disabled={requiredLocked && !row.required}
+            title={requiredLocked ? BUILTIN_REQUIRED_MESSAGE : undefined}
+            onChange={(e) => onChange({ required: e.target.checked })}
+          />{' '}
+          Required
         </label>
         <label className="inline">
           <input type="checkbox" checked={row.summary} onChange={(e) => onChange({ summary: e.target.checked })} /> Show in summary

@@ -3,6 +3,7 @@
 // validated with the shared validator before every write.
 
 import { ReactNode, useEffect, useMemo, useState } from 'react'
+import { isBuiltinOverride } from '../../../src/shared/builtins'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { validateTemplate } from '../../../src/shared/validate'
@@ -377,6 +378,7 @@ export function Editor(props: EditorProps) {
                 resourceType={state.base.resourceType}
                 readOnly={props.readOnly}
                 includeDescription={state.includeDescription}
+                builtinOverride={isBuiltinOverride(state.base.resourceType, id)}
                 onIncludeDescriptionChange={(includeDescription) => setState({ ...state, includeDescription })}
                 onChange={(fields) => setState({ ...state, fields })}
                 confirmSavedChange={(what, row, go) => (saved ? confirmSavedChange(what, row, go) : go())}

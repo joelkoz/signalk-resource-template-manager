@@ -110,6 +110,25 @@ test('error 12: includeDescription must be a boolean', () => {
   assert.deepEqual(check((t) => (t.includeDescription = true)).errors, [])
 })
 
+test('error 13: a built-in override cannot mark fields required', () => {
+  const builtin = (id) => (t) => { t.id = id; delete t.icons }
+  const r = check(builtin('waypoint'), 'waypoints:waypoint')
+  assert.deepEqual(r.errors, [
+    '"waypoint" overrides a built-in waypoint type, so it cannot mark fields required: Fields of a built-in waypoint type are always optional in Freeboard'
+  ])
+  // every built-in id, matched without case (Freeboard reads legacy "pseudoAtoN")
+  for (const id of ['pseudoaton', 'pseudoAtoN', 'whale', 'pob', 'start-boat', 'start-pin', 'Waypoint']) {
+    assert.equal(check(builtin(id), `waypoints:${id}`).errors.length, 1, id)
+  }
+  // no required, or an empty list, is fine
+  assert.deepEqual(check((t) => { builtin('waypoint')(t); delete t.schema.required }, 'waypoints:waypoint').errors, [])
+  assert.deepEqual(check((t) => { builtin('waypoint')(t); t.schema.required = [] }, 'waypoints:waypoint').errors, [])
+  // a namespaced id, another bare id, or another resource type is not an override
+  assert.deepEqual(check(builtin('custom:waypoint'), 'waypoints:custom:waypoint').errors, [])
+  assert.deepEqual(check(builtin('marina'), 'waypoints:marina').errors, [])
+  assert.deepEqual(check((t) => { builtin('waypoint')(t); t.resourceType = 'notes' }, 'notes:waypoint').errors, [])
+})
+
 test('error 11: icon and icons types', () => {
   assert.ok(check((t) => (t.icon = '')).errors.length > 0)
   assert.ok(check((t) => (t.icon = 3)).errors.length > 0)

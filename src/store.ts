@@ -6,6 +6,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { withoutBuiltinRequired } from './shared/builtins'
 import { Template } from './shared/types'
 
 export interface StoredTemplate {
@@ -86,7 +87,15 @@ export class TemplateStore {
         onError(`skipping ${name}: its key "${parsed.key}" does not match the file name`)
         continue
       }
-      this.entries.set(parsed.key, parsed)
+      // Stored before built-in overrides could not mark fields required:
+      // keep serving it, without `required`. The file is left as it is.
+      const { template, stripped } = withoutBuiltinRequired(parsed.template)
+      if (stripped.length > 0) {
+        onError(
+          `${parsed.key}: ignoring required (${stripped.join(', ')}); fields of a built-in waypoint type are always optional`
+        )
+      }
+      this.entries.set(parsed.key, { ...parsed, template })
     }
   }
 
