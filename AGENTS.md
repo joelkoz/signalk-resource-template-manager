@@ -123,3 +123,53 @@ build, and restart that server.
   (`feat(editor): …`, `fix(provider): …`).
 - One logical change per PR, with tests for new behaviour.
 - `npm test` green on Node 22 and 24 before pushing.
+
+### Local code review before the PR
+
+Before opening a PR (and before requesting any hosted review such as
+CodeRabbit), ask the maintainer whether to run a local code review of the
+branch. **If you are running unattended, always run it**; don't wait to ask.
+A docs-only change has no code to review; skip it.
+
+The review is a second pair of eyes with no stake in the code. The session
+that wrote a change reads its own intent into the diff, so the review is done
+by someone else:
+
+1. **Commit first.** The review covers commits, not the working tree. Record
+   the exact range: the merge base with `main` to `HEAD`. Check that the log
+   holds only this change's commits.
+2. **Hand it to a fresh reviewer.** Start a separate agent with an empty
+   context, on the most capable model available. Make it a code reviewer
+   covering correctness, readability, architecture, security and performance.
+   Give it only:
+   - the checkout path and the commit range;
+   - what the change is for: the issue, or a one-line statement of intent, so
+     it can judge whether the code does what was asked, not just style;
+   - this file and `REQUIREMENTS.md`, as the rules the change must follow.
+
+   **Never give it the author's reasoning**: no design notes, no "I did X
+   because Y", no known limitations. They make the reviewer agree with the
+   author. It works **read-only**: no edits, commits, pushes or installs. It
+   may run `npm test` to check a finding.
+3. **Get findings in a fixed shape**, most severe first: severity (Critical,
+   Major, Minor or Nit), `path:line`, the problem and the input or state that
+   triggers it, the suggested fix, and its confidence. "No findings" comes
+   with a list of what was checked. Keep the report outside the repository.
+4. **The authoring session triages.** It holds the context, so it verifies
+   each finding against the code before acting; the reviewer read the diff
+   cold and can be wrong. Every finding gets one disposition:
+   - **Fix:** a new commit, never an amend or squash.
+   - **Reject:** a one-line reason. Keep it: a hosted reviewer often raises
+     the same point, and the rebuttal is already written.
+   - **Ask the maintainer:** product or scope calls, not correctness.
+
+   `npm test` must be green again after the fixes.
+5. **A second round is the exception.** Review the new commits again only
+   when the fixes were substantial: new logic or a changed approach, not nit
+   cleanups. Two rounds at most.
+6. **Report** one row per finding: severity, location, problem, and its
+   disposition (fixed with the commit, rejected with the reason, or the
+   question for the maintainer). Questions go first.
+
+This review costs no hosted-review budget, so it runs first and catches the
+cheap problems. It does not replace the hosted review a PR needs before merge.
