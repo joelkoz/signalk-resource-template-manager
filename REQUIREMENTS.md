@@ -379,6 +379,15 @@ server's session cookie.
   (§4.1). The UI labels the template `name` "Template name" everywhere. If the key already exists in the
   merged listing, create and save are blocked with "A template with id
   `<id>` already exists — choose a different id."
+- Picking **another provider's** template fills in defaults, which the user
+  may edit before Create: the Template name is the source's name with one
+  trailing "(…)" removed plus " (Custom)" ("Marina (ActiveCaptain)" →
+  "Marina (Custom)"), and the id is the source's id after its namespace,
+  under `custom` (`actcapt:marina` → `custom:marina`). A chartplotter offers
+  templates by name, so the copy is easy to tell from the original. The id
+  then no longer follows the name. Picking Blank or an own template again
+  clears the defaults if the user has not changed them. Copies of this
+  plugin's own templates get no defaults.
 - A copy takes every member of the source except `id`, `name`, `$source` and
   `timestamp`; it gets the new name and id. A copy of **another provider's**
   template also drops `readOnly: true` from each of its properties: there the

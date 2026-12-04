@@ -96,3 +96,27 @@ export function withIncludeDescription<T extends Template>(t: T, include: boolea
   else delete out.includeDescription
   return out
 }
+
+/** True when `template` is published by a provider other than this plugin. */
+export function fromOtherProvider(template: { $source?: unknown }): boolean {
+  return template.$source !== PLUGIN_ID
+}
+
+export const CUSTOM_SUFFIX = ' (Custom)'
+
+/**
+ * The name offered for the user's copy of another provider's template: the
+ * source's name without one trailing "(…)", plus " (Custom)". A chartplotter
+ * offers templates by name, so the copy is easy to tell from the original:
+ * "Marina (ActiveCaptain)" → "Marina (Custom)" (REQUIREMENTS §7.3).
+ */
+export function customCopyName(name: string): string {
+  const base = name.replace(/\s*\([^()]*\)\s*$/, '').trim()
+  return `${base || name.trim()}${CUSTOM_SUFFIX}`
+}
+
+/** The source id's part after its namespace (all of a bare id). */
+export function localIdOf(id: string): string {
+  const i = id.indexOf(':')
+  return i >= 0 ? id.slice(i + 1) : id
+}

@@ -4,8 +4,8 @@ import { useState } from 'react'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { StoredTemplate } from '../api'
-import { draftError, draftForName, draftId, renamed } from '../lib/templateId'
-import { blankTemplate, copyTemplate } from '../lib/templates'
+import { DEFAULT_NAMESPACE, draftError, draftForName, draftId, renamed } from '../lib/templateId'
+import { blankTemplate, copyTemplate, customCopyName, fromOtherProvider, localIdOf } from '../lib/templates'
 import { IdFields } from './IdFields'
 import { Modal } from './Modal'
 
@@ -20,6 +20,9 @@ export function NewDialog({ templates, existingKeys, onCreate, onClose }: Props)
   const [name, setName] = useState('')
   const [draft, setDraft] = useState(() => draftForName(''))
   const [source, setSource] = useState('')
+  // The name and id last filled in for a copy of another provider's template,
+  // so they can be cleared again if the user picks another source untouched.
+  const [prefill, setPrefill] = useState<{ name: string; id: string } | null>(null)
   const id = draftId(draft)
   const idProblem = draftError(draft)
   const taken = !idProblem && existingKeys.has(joinKey('waypoints', id))
@@ -27,6 +30,24 @@ export function NewDialog({ templates, existingKeys, onCreate, onClose }: Props)
     ? ''
     : idProblem ?? (taken ? `A template with id ${id} already exists — choose a different id.` : '')
   const canCreate = name.trim() !== '' && !idProblem && !taken
+
+  const pickSource = (key: string) => {
+    setSource(key)
+    const src = templates.find(([k]) => k === key)?.[1]
+    if (src && fromOtherProvider(src)) {
+      // "Marina (ActiveCaptain)", actcapt:marina → "Marina (Custom)", custom:marina
+      const next = { name: customCopyName(src.name), draft: { namespace: DEFAULT_NAMESPACE, local: localIdOf(src.id), localEdited: true } }
+      setName(next.name)
+      setDraft(next.draft)
+      setPrefill({ name: next.name, id: draftId(next.draft) })
+    } else {
+      if (prefill && prefill.name === name && prefill.id === id) {
+        setName('')
+        setDraft(draftForName(''))
+      }
+      setPrefill(null)
+    }
+  }
 
   const create = () => {
     const src = templates.find(([k]) => k === source)?.[1]
@@ -46,7 +67,7 @@ export function NewDialog({ templates, existingKeys, onCreate, onClose }: Props)
     >
       <label className="field" htmlFor="new-source">
         <span className="label">Start from</span>
-        <select id="new-source" value={source} onChange={(e) => setSource(e.target.value)}>
+        <select id="new-source" value={source} onChange={(e) => pickSource(e.target.value)}>
           <option value="">Blank</option>
           {templates.map(([key, t]) => (
             <option key={key} value={key}>

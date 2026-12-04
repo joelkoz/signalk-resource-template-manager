@@ -10,7 +10,7 @@ const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKe
 const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
-const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
+const { copyTemplate, customCopyName, localIdOf, fromOtherProvider, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
 const { isDirty } = require(L + 'editorState.js')
 const { parseDateTime, formatDateTime } = require(L + 'dateTime.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
@@ -603,6 +603,22 @@ test('copy takes every member except id, name and metadata', () => {
   // a copy keeps the source's setting, including its absence
   assert.equal('includeDescription' in copyTemplate(sample(), 'X', 'custom:x'), false)
   assert.equal(copyTemplate({ ...sample(), includeDescription: true }, 'X', 'custom:x').includeDescription, true)
+})
+
+test('copy defaults: "(Custom)" name and the source id under custom', () => {
+  assert.equal(customCopyName('Marina (ActiveCaptain)'), 'Marina (Custom)')
+  assert.equal(customCopyName('Marina'), 'Marina (Custom)')
+  assert.equal(customCopyName('  Boat ramp  (ActiveCaptain) '), 'Boat ramp (Custom)')
+  // only one trailing "(…)" is removed
+  assert.equal(customCopyName('Fuel (diesel) dock (AC)'), 'Fuel (diesel) dock (Custom)')
+  assert.equal(customCopyName('Marina (Custom)'), 'Marina (Custom)')
+  // a name that is only a "(…)" keeps it rather than becoming empty
+  assert.equal(customCopyName('(AC)'), '(AC) (Custom)')
+  assert.equal(localIdOf('actcapt:marina'), 'marina')
+  assert.equal(localIdOf('marina'), 'marina')
+  assert.equal(localIdOf('a:b:c'), 'b:c')
+  assert.equal(fromOtherProvider({ $source: 'signalk-activecaptain-structured' }), true)
+  assert.equal(fromOtherProvider({ $source: 'signalk-resource-template-manager' }), false)
 })
 
 test('copy of another provider drops readOnly; a copy of an own template keeps it', () => {
