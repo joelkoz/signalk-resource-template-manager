@@ -719,8 +719,14 @@ drop them); the user removes them in the JSON tab. The glob matcher in
 
 - Shows the template as pretty-printed JSON (without `$source` / `timestamp`).
 - Editable (only own templates are opened, §7.2).
-- Switching back to Form, or saving, parses and validates (§5). Parse errors
-  and validation errors keep the user on the JSON tab with the messages shown.
+- Saving parses and validates (§5); parse errors and validation errors keep
+  the user on the JSON tab with the messages shown. Switching back to Form
+  parses too, but is blocked only by what the form cannot hold: a parse
+  error, a value that is not a usable template, a changed `resourceType` or
+  locked id, or a bad new id. Other validation errors go with the user to
+  the form, which lists them and keeps Save disabled, so a stored template
+  that breaks a rule (§6.1) can be fixed with the form's rename and delete
+  controls.
 - `resourceType` and `id` cannot be changed here after the first save (an
   attempt is a validation error in the UI: "id is locked; use New → Start
   from").
@@ -849,6 +855,10 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   until renamed or deleted; an unchanged valid saved key is never one;
   a renamed key gets every typed-key check; reading the template does not
   change it.
+- `fieldProblems`: combined with the validator's errors, a bad unchanged
+  saved name, a bad new name and a rename to a bad name each give exactly
+  one error; a reserved or taken typed key and duplicate keys are still
+  reported; a valid rename gives the data-loss warning.
 - Schema ↔ field-model mapping: each authored kind round-trips; a locked row
   (nested, `readOnly`, `format`, …) round-trips byte-for-byte; unmanaged
   keywords on an authored kind survive; property order survives; `required`

@@ -11,11 +11,14 @@ const RESERVED_PREFIX = /^sk[A-Z]/
 // #3407 §1.8: views give `.`, `|`, `@`, whitespace and braces a meaning, so a
 // declared name may not contain them.
 const PROPERTY_NAME = /^[A-Za-z_][A-Za-z0-9_:-]*$/
+const ROOT_METADATA = new Set(['name', 'description', 'type'])
 
-/** The name rule in words, for messages. */
+/** The name rule in words, to follow a colon in a message. */
 export const PROPERTY_NAME_RULE =
   'use ASCII letters, digits, "_", ":" and "-", not starting with a digit, ":" or "-"'
-const ROOT_METADATA = new Set(['name', 'description', 'type'])
+/** The name rule as a sentence, for an inline hint. */
+export const PROPERTY_NAME_HINT =
+  'Use ASCII letters, digits, "_", ":" and "-", not starting with a digit, ":" or "-"'
 
 type Json = Record<string, unknown>
 

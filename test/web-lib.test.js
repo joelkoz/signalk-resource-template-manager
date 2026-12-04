@@ -7,7 +7,7 @@ const { makeConverter, displayNumber, formatForDisplay, convertsUnits } = requir
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
-const { fieldsFromTemplate, applyFields, newRow, rowError, rowKeyError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, rowKeyError, fieldProblems, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
 const { copyTemplate, customCopyName, localIdOf, copyDefaults, untouchedByUser, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
@@ -430,6 +430,34 @@ test('rowKeyError: a saved name outside the name rule blocks save until renamed 
   assert.match(rowKeyError({ ...bad, key: 'notes' }, others(bad), 'waypoints'), /already uses/)
   // the stored template is unchanged by reading it
   assert.deepEqual(applyFields(t, m), t)
+})
+
+test('fieldProblems: a name outside the rule is listed once with the validator', () => {
+  const { validateTemplate } = require('../.test-build/src/shared/validate.js')
+  const t = { ...sample(), schema: { type: 'object', properties: { 'pump.out': { type: 'boolean', title: 'Pump-out' }, notes: { type: 'string', title: 'Notes' } } } }
+  const m = fieldsFromTemplate(t)
+  const listed = (rows) => {
+    const tpl = applyFields(t, { ...m, rows })
+    const v = validateTemplate('waypoints:custom:marina', tpl)
+    const f = fieldProblems(rows, 'waypoints')
+    return { errors: [...v.errors, ...f.errors], warnings: f.warnings }
+  }
+  const [bad, good] = m.rows
+  const count = (errors, name) => errors.filter((e) => e.includes(name)).length
+  // the unchanged saved name
+  assert.equal(count(listed(m.rows).errors, 'pump.out'), 1)
+  // a new field with a bad name
+  const fresh = { ...newRow('', m.rows), key: 'a|b', title: 'AB' }
+  assert.equal(count(listed([...m.rows, fresh]).errors, 'a|b'), 1)
+  // a saved field renamed to a bad name
+  const renamedBad = { ...good, key: 'my notes' }
+  assert.equal(count(listed([bad, renamedBad]).errors, 'my notes'), 1)
+  assert.deepEqual(listed([bad, renamedBad]).warnings, [])
+  // the other key checks still come from the rows
+  assert.match(fieldProblems([{ ...good, key: 'skIcon' }], 'waypoints').errors[0], /reserved/)
+  assert.ok(fieldProblems([good, { ...fresh, key: 'notes' }], 'waypoints').errors.some((e) => e.includes('Two fields use the key notes')))
+  // a valid rename warns about the data
+  assert.match(fieldProblems([{ ...bad, key: 'pumpOut' }, good], 'waypoints').warnings[0], /“pump\.out” will be lost/)
 })
 
 test('fields: a saved key may be renamed, with a data-loss warning', () => {
