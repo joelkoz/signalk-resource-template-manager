@@ -54,9 +54,12 @@ export function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [all, own] = await Promise.all([api.listWaypointTemplates(), settle(api.listOwnWaypointTemplates())])
+      // Both are required: the page lists own templates only, so a failed own
+      // listing must show an error, never an empty page (the previous listing
+      // is kept).
+      const [all, own] = await Promise.all([api.listWaypointTemplates(), api.listOwnWaypointTemplates()])
       const { usable, unusable } = usableListing(all)
-      setListing({ all: usable, own: new Set(Object.keys(own ?? {})), unusable })
+      setListing({ all: usable, own: new Set(Object.keys(own)), unusable })
       setLoadError('')
     } catch (e) {
       setLoadError(

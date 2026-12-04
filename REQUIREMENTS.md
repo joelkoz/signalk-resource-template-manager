@@ -365,6 +365,9 @@ server's session cookie.
   per card **Edit**, **Delete**, **Export**.
 - A banner names any of this plugin's stored templates that are malformed and
   so not listed.
+- The page needs two listings, all waypoint templates and this plugin's own
+  (`provider=`). If either fails, the page shows the error and keeps what it
+  last showed; a failed own listing never shows as an empty list.
 - Empty state: a short explanation and a **New** button.
 
 ### 7.3 New → Start from
