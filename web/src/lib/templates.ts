@@ -22,12 +22,14 @@ export function blankTemplate(name: string, id: string): Template {
  * in the user's template nobody would, so the fields would be unfillable and
  * locked in the editor) and `userCreatable: false` (waypoints only that
  * provider creates; the user's copy would be missing from a chartplotter's
- * list of templates to create a waypoint from).
+ * list of templates to create a waypoint from). It also starts with no
+ * `description`: theirs describes their data, not the user's.
  */
 export function copyTemplate(source: Template, name: string, id: string, foreign: boolean): Template {
   const { id: _id, name: _name, $source: _s, timestamp: _t, ...rest } = structuredClone(source)
   const properties = rest.schema?.properties
   if (foreign) {
+    delete rest.description
     if (rest.userCreatable === false) delete rest.userCreatable
     if (properties && typeof properties === 'object') {
       for (const prop of Object.values(properties)) {

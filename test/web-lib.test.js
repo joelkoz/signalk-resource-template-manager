@@ -649,10 +649,11 @@ test('copy defaults replace only an untouched name and id', () => {
   assert.equal(untouchedByUser(last, 'Marina (Custom)', { ...last.draft, namespace: 'acme' }), false)
 })
 
-test('copy of another provider drops readOnly and userCreatable: false; an own copy keeps them', () => {
+test('copy of another provider drops readOnly, userCreatable: false and description; an own copy keeps them', () => {
   const src = (from) => ({
     ...sample(),
     $source: from,
+    description: 'ActiveCaptain marina: community data, read-only',
     userCreatable: false,
     schema: { type: 'object', properties: {
       a: { type: 'string', readOnly: true, title: 'A' },
@@ -665,6 +666,8 @@ test('copy of another provider drops readOnly and userCreatable: false; an own c
   const other = copyTemplate(theirs, 'X', 'custom:x', true)
   assert.equal('userCreatable' in other, false)
   assert.equal(theirs.userCreatable, false)
+  assert.equal('description' in other, false)
+  assert.equal(theirs.description, 'ActiveCaptain marina: community data, read-only')
   // userCreatable: true is left alone
   assert.equal(copyTemplate({ ...theirs, userCreatable: true }, 'X', 'custom:x', true).userCreatable, true)
   assert.deepEqual(other.schema.properties.a, { type: 'string', title: 'A' })
@@ -682,6 +685,7 @@ test('copy of another provider drops readOnly and userCreatable: false; an own c
   const own = copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x', false)
   assert.equal(own.schema.properties.a.readOnly, true)
   assert.equal(own.userCreatable, false)
+  assert.equal(own.description, 'ActiveCaptain marina: community data, read-only')
   // whose template it is comes from the caller (this plugin's own listing), not $source
   assert.equal('readOnly' in copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x', true).schema.properties.a, false)
 })
