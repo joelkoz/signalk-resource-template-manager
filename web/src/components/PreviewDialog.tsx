@@ -1,20 +1,22 @@
-// The Preview popup: the Details form as a client renders it, and a
-// waypoint card (REQUIREMENTS §7.4).
+// The Preview popup: the Details form as a client renders it, a waypoint
+// card, and the Detail view (REQUIREMENTS §7.4).
 
 import Form from '@rjsf/core'
 import { RJSFSchema, UiSchema, WidgetProps } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { Component, ReactNode } from 'react'
+import { Component, ReactNode, useMemo } from 'react'
+import { getView, renderSummary, renderView, usesDescription } from 'signalk-template-views'
 import { Template } from '../../../src/shared/types'
 import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { ServerData, useServerData } from '../context'
-import { formatDateTime } from '../lib/dateTime'
-import { isDateTimeProperty } from '../lib/fields'
-import { convertsUnits, formatForDisplay, makeConverter } from '../lib/unitDisplay'
+import { convertsUnits, makeConverter } from '../lib/unitDisplay'
 import { includesDescription } from '../lib/templates'
+import { markdownLine } from '../lib/markdown'
+import { previewFormatters, previewWaypoint, renderFailureText } from '../lib/views'
 import { IconImage } from './IconImage'
 import { Modal } from './Modal'
 import { NumberInput } from './NumberInput'
+import { ViewMarkdown } from './ViewMarkdown'
 
 interface FormContext {
   server: ServerData
@@ -60,26 +62,6 @@ function uiSchemaFor(template: Template, server: ServerData): UiSchema {
     }
   }
   return ui
-}
-
-function summaryText(template: Template, data: Record<string, unknown>, server: ServerData): string {
-  const props = template.schema.properties ?? {}
-  return (template.summary ?? [])
-    .map((key) => {
-      const v = data[key]
-      if (v === undefined || v === null || v === '') return null
-      const label = typeof props[key]?.title === 'string' && props[key].title ? props[key].title : key
-      if (typeof v === 'boolean') return `${label}: ${v ? 'Yes' : 'No'}`
-      if (typeof v === 'number') {
-        if (!convertsUnits(props[key], server.categories)) return `${label}: ${formatForDisplay(v)}`
-        const c = makeConverter(categoryStatus(props[key]?.[CATEGORY_KEYWORD], server.categories), server.activeUnits)
-        return `${label}: ${formatForDisplay(c.toDisplay(v))}${c.symbol ? ` ${c.symbol}` : ''}`
-      }
-      if (typeof v === 'string' && isDateTimeProperty(props[key])) return `${label}: ${formatDateTime(v)}`
-      return `${label}: ${typeof v === 'string' ? v : JSON.stringify(v)}`
-    })
-    .filter(Boolean)
-    .join(' · ')
 }
 
 export type PreviewData = Record<string, unknown>
@@ -128,7 +110,27 @@ function PreviewContent({
 }: Omit<PreviewProps, 'onClose' | 'template'> & { template: Template }) {
   const server = useServerData()
   const schemaKey = JSON.stringify(template.schema)
-  const summary = summaryText(template, data, server)
+  // Views render from the unsaved text and the scratch entries above, with
+  // the user's units (#3407 §1.7).
+  const rendered = useMemo(() => {
+    const resource = previewWaypoint(template, data, waypointName, waypointDescription)
+    const options = {
+      formatters: previewFormatters({
+        categories: server.categories,
+        activeUnits: server.activeUnits,
+        definitions: server.unitDefinitions,
+        customDefinitions: server.customUnitDefinitions
+      })
+    }
+    const summary = renderSummary(template, resource, options)
+    return {
+      summary: markdownLine(summary.markdown),
+      summaryFromView: summary.source === 'view',
+      detail: getView(template, 'detail') ? renderView(template, resource, 'detail', options) : null,
+      placesDescription: usesDescription(getView(template, 'detail'))
+    }
+  }, [template, data, waypointName, waypointDescription, server])
+  const summary = rendered.summary
 
   return (
     <div className="preview">
@@ -176,10 +178,32 @@ function PreviewContent({
           <div>
             <strong>{waypointName.trim() || 'Sample waypoint'}</strong>
             <div className="muted">{template.name || 'Untitled template'}</div>
-            {summary && <div className="summary">{summary}</div>}
+            {summary && (
+              <div className="summary" title={rendered.summaryFromView ? 'From the Summary view' : 'From the Summary fields'}>
+                {summary}
+              </div>
+            )}
           </div>
         </div>
       </fieldset>
+      {rendered.detail && (
+        <fieldset className="preview-group">
+          <legend>Detail view</legend>
+          {rendered.detail.ok ? (
+            <>
+              {!rendered.placesDescription && waypointDescription.trim() && (
+                <p className="hint">The chartplotter shows the waypoint’s description too: this view does not print it.</p>
+              )}
+              <ViewMarkdown markdown={rendered.detail.markdown} />
+            </>
+          ) : (
+            <p className="error">
+              The Detail view does not render ({renderFailureText(rendered.detail.reason, rendered.detail.error)}), so a
+              chartplotter shows its own list of fields instead.
+            </p>
+          )}
+        </fieldset>
+      )}
     </div>
   )
 }

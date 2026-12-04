@@ -97,6 +97,8 @@ export async function listSymbols(): Promise<SymbolResource[]> {
 export const getUnitCategories = () => request(`${UNITS}/categories`)
 export const getCustomUnitCategories = () => request(`${UNITS}/custom-categories`)
 export const getActiveUnitPreferences = () => request(`${UNITS}/active`)
+export const getUnitDefinitions = () => request(`${UNITS}/definitions`)
+export const getCustomUnitDefinitions = () => request(`${UNITS}/custom-definitions`)
 
 /** How many waypoints the server lists with `type` equal to `id` (a lower bound). */
 export async function countWaypointsUsing(id: string): Promise<number> {

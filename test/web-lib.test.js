@@ -849,3 +849,257 @@ test('templates: includeDescription defaults to false and is written only when c
   assert.equal(on.includeDescription, true)
   assert.equal('includeDescription' in withIncludeDescription(on, false), false)
 })
+
+// ---- views (REQUIREMENTS §7.4 Views, §9.3) --------------------------------
+const V = require(L + 'views.js')
+const tv = require('signalk-template-views')
+const AC = require('./fixtures/activecaptain-templates.json')
+
+function viewTemplate(views) {
+  const t = {
+    resourceType: 'waypoints',
+    id: 'custom:marina',
+    name: 'Marina',
+    schema: {
+      type: 'object',
+      properties: {
+        depth: { type: 'number', title: 'Depth | min', 'x-sk-category': 'depth' },
+        kind: { type: 'string', title: 'Kind', enum: ['full', 'self'] },
+        fuel: { type: 'boolean', title: 'Fuel' },
+        opened: { type: 'string', format: 'date-time' },
+        tags: { type: 'array', items: { type: 'string' } },
+        'pump.out': { type: 'boolean' }
+      }
+    }
+  }
+  if (views !== undefined) t.views = views
+  return t
+}
+
+test('views: the boxes read each view, and an untouched template round-trips as the same object', () => {
+  const views = {
+    detail: { text: 'D', format: 'text/markdown', 'x-note': 1 },
+    summary: { text: 'S' },
+    map: { text: 'M' }
+  }
+  const t = viewTemplate(views)
+  assert.deepEqual(V.viewsFromTemplate(t), { detail: 'D', summary: 'S' })
+  assert.equal(V.applyViews(t, V.viewsFromTemplate(t)), t)
+  for (const [key, ac] of Object.entries(AC.templates)) {
+    assert.equal(V.applyViews(ac, V.viewsFromTemplate(ac)), ac, key)
+  }
+  // Absent, non-object, or text that is not a string: an empty box.
+  assert.deepEqual(V.viewsFromTemplate(viewTemplate()), { detail: '', summary: '' })
+  assert.deepEqual(V.viewsFromTemplate(viewTemplate([])), { detail: '', summary: '' })
+  assert.deepEqual(V.viewsFromTemplate(viewTemplate({ detail: { text: 1 }, summary: 'x' })), { detail: '', summary: '' })
+  const odd = viewTemplate({ detail: { text: 1 } })
+  assert.equal(V.applyViews(odd, V.viewsFromTemplate(odd)), odd)
+})
+
+test('views: a changed box sets only text; an emptied one removes its view; other views and members stay', () => {
+  const t = viewTemplate({ detail: { text: 'D', format: 'text/markdown', 'x-note': 1 }, summary: { text: 'S' }, map: { text: 'M' } })
+  const edited = V.applyViews(t, { detail: 'D2', summary: '' })
+  assert.deepEqual(edited.views, { detail: { text: 'D2', format: 'text/markdown', 'x-note': 1 }, map: { text: 'M' } })
+  assert.equal(t.views.detail.text, 'D', 'the input is not changed')
+  // `format` is never added.
+  assert.deepEqual(V.applyViews(viewTemplate(), { detail: 'x', summary: '' }).views, { detail: { text: 'x' } })
+  // A box changed to whitespace only removes its view: a blank summary view
+  // would stop clients falling back to the summary fields.
+  assert.deepEqual(V.applyViews(t, { detail: 'D', summary: ' \n ' }).views, { detail: t.views.detail, map: { text: 'M' } })
+  assert.ok(!('views' in V.applyViews(viewTemplate(), { detail: '\n', summary: ' ' })))
+  // A stored whitespace view, untouched, is kept.
+  const blank = viewTemplate({ summary: { text: ' ' } })
+  assert.equal(V.applyViews(blank, V.viewsFromTemplate(blank)), blank)
+  // The last view emptied removes `views`.
+  assert.ok(!('views' in V.applyViews(viewTemplate({ detail: { text: 'D' } }), { detail: '', summary: '' })))
+  // A `views` that is not an object is replaced once a box changes.
+  assert.deepEqual(V.applyViews(viewTemplate([]), { detail: '', summary: 'S' }).views, { summary: { text: 'S' } })
+})
+
+test('views: the Insert menu offers the fields a view can name, with comparable values', () => {
+  const fields = V.viewFields(viewTemplate())
+  assert.deepEqual(fields.map((f) => f.key), ['depth', 'kind', 'fuel', 'opened'])
+  assert.deepEqual(fields[0], { key: 'depth', label: 'Depth | min (depth)', type: 'number', category: 'depth', values: [] })
+  assert.deepEqual(fields[1].values, ['full', 'self'])
+  assert.deepEqual(fields[2].values, ['true', 'false'])
+  assert.equal(fields[3].label, 'opened')
+  const oneOf = { ...viewTemplate(), schema: { type: 'object', properties: { k: { type: 'string', oneOf: [{ const: 'a', title: 'A' }, { const: 'b' }] } } } }
+  assert.deepEqual(V.viewFields(oneOf)[0].values, ['a', 'b'])
+  assert.deepEqual(V.viewFields({ schema: { type: 'object' } }), [])
+})
+
+test('views: tags, comparisons and insertion', () => {
+  assert.equal(V.variableTag('depth'), '{{depth}}')
+  assert.equal(V.variableTag('depth', 'ft'), '{{depth|ft}}')
+  assert.deepEqual(V.sectionTags('kind|eq:full'), ['{{#kind|eq:full}}', '{{/kind|eq:full}}'])
+  assert.equal(V.comparisonRef('kind', 'full'), 'kind|eq:full')
+  assert.equal(V.comparisonRef('kind', 'a, b|c:d'), 'kind|eq:a, b|c:d')
+  // A value a tag cannot test exactly: spaces around it are trimmed by §1.7.
+  for (const bad of ['', '  ', ' full', 'full ', 'a}b', '{x', 'a\nb']) assert.equal(V.comparisonRef('kind', bad), null)
+  assert.deepEqual(V.MEMBER_CHOICES.map((m) => m.tag), tv.MEMBERS.map((m) => (m === '@description' ? `{{{${m}}}}` : `{{${m}}}`)))
+  assert.ok(V.MEMBER_CHOICES.every((m) => tv.validateViewText(m.tag).warnings.length === 0 && m.label !== m.tag))
+  assert.deepEqual(V.insertAt('abcd', 1, 3, 'X'), { text: 'aXd', selectionStart: 2, selectionEnd: 2 })
+  assert.deepEqual(V.insertAt('abcd', 1, 3, '<', '>'), { text: 'a<bc>d', selectionStart: 2, selectionEnd: 4 })
+  assert.deepEqual(V.insertAt('ab', 2, 2, '<', '>'), { text: 'ab<>', selectionStart: 3, selectionEnd: 3 })
+  assert.deepEqual(V.insertAt('ab', 9, 1, 'X'), { text: 'abX', selectionStart: 3, selectionEnd: 3 })
+})
+
+test('views: Generate writes a valid table that keeps its line breaks and hides empty rows', () => {
+  const t = viewTemplate()
+  const text = V.generateDetailView(t)
+  assert.deepEqual(tv.validateViews({ ...t, views: { detail: { text } } }).errors, [])
+  assert.deepEqual(tv.validateViews({ ...t, views: { detail: { text } } }).warnings, [])
+  const render = (props) => {
+    const r = tv.renderText(text, t, { name: 'W', feature: { properties: props } })
+    assert.ok(r.ok, r.error)
+    return r.markdown
+  }
+  assert.equal(render({}), '')
+  assert.equal(render({ kind: 'full' }), '| | |\n|---|---|\n| Kind | full |')
+  assert.equal(
+    render({ depth: 3, kind: 'self', fuel: true, opened: '2026-01-02T03:04:05Z' }),
+    '| | |\n|---|---|\n| Depth \\| min | 3 |\n| Kind | self |\n| Fuel | Yes |\n| opened | 2026-01-02T03:04:05Z |'
+  )
+  // A yes/no field shows when true.
+  assert.equal(render({ fuel: false, kind: 'full' }), '| | |\n|---|---|\n| Kind | full |')
+  // A title cannot open a tag.
+  const braces = { ...t, schema: { type: 'object', properties: { a: { type: 'string', title: 'A {{b}}' } } } }
+  const r = tv.renderText(V.generateDetailView(braces), braces, { feature: { properties: { a: 'x' } } })
+  assert.ok(r.ok)
+  assert.match(r.markdown, /\| A \\\{\\\{b\\\}\\\} \| x \|$/)
+  assert.equal(V.generateDetailView({ ...t, schema: { type: 'object', properties: {} } }), '')
+  // A real template: ActiveCaptain's marina.
+  const marina = AC.templates['waypoints:actcapt:marina']
+  const generated = V.generateDetailView(marina)
+  assert.deepEqual(tv.validateViews({ ...marina, views: { detail: { text: generated } } }).errors, [])
+  const out = tv.renderText(generated, marina, AC.waypoints.marina)
+  assert.ok(out.ok && out.markdown.startsWith('| | |\n|---|---|\n|'))
+})
+
+const UNITS = {
+  categories: quantityCategories(undefined, undefined),
+  activeUnits: { categories: { depth: { formula: 'value * 3.28084', inverseFormula: 'value / 3.28084', symbol: 'ft' } } },
+  definitions: {
+    m: { conversions: { m: { formula: 'value', symbol: 'm' }, ft: { formula: 'value * 3.28084', symbol: 'ft', longName: 'feet' }, fathom: { formula: 'value * 0.546807', symbol: 'fm' } } }
+  },
+  customDefinitions: { m: { conversions: { cubit: { formula: 'value / 0.4572', symbol: 'cbt' } } } }
+}
+
+test('views: unit conversions merge the server definitions with custom ones', () => {
+  assert.deepEqual(V.unitConversions('m', UNITS.definitions, UNITS.customDefinitions).map((c) => c.unit), ['m', 'ft', 'fathom', 'cubit'])
+  assert.deepEqual(V.unitConversions('m', undefined, 'x'), [])
+  assert.equal(V.baseUnitOf('depth', UNITS.categories), 'm')
+  assert.equal(V.baseUnitOf('nope', UNITS.categories), null)
+})
+
+test('views: the Preview formats values in the user’s units', () => {
+  const f = V.previewFormatters(UNITS)
+  const depth = { field: 'depth', schema: { type: 'number', 'x-sk-category': 'depth' }, category: 'depth' }
+  assert.equal(f.number(2, { ...depth, symbol: true }), '6.56168 ft')
+  assert.equal(f.number(2, { ...depth, symbol: false }), '6.56168')
+  assert.equal(f.number(2, { ...depth, unit: 'fathom', symbol: true }), '1.09361 fm')
+  assert.equal(f.number(2, { ...depth, unit: 'fm', symbol: true }), '1.09361 fm', 'by symbol')
+  assert.equal(f.number(0.4572, { ...depth, unit: 'cubit', symbol: true }), '1 cbt')
+  assert.equal(f.number(2, { ...depth, unit: 'm', symbol: true }), '2 m')
+  assert.equal(f.number(2, { ...depth, unit: 'furlong', symbol: true }), null)
+  assert.equal(f.number(7, { field: 'n', schema: { type: 'integer' }, symbol: true }), '7')
+  assert.equal(f.dateTime('not a date', { field: 'd', schema: {} }), 'not a date')
+  assert.equal(f.position({ latitude: 50.7593, longitude: -1.2955 }, 'position'), '50° 45.558′ N, 001° 17.730′ W')
+  assert.equal(V.formatPosition({ latitude: -0.99999999, longitude: 179.5 }, 'latitude'), '01° 00.000′ S')
+  assert.equal(V.formatPosition({ latitude: 0, longitude: 179.5 }, 'longitude'), '179° 30.000′ E')
+})
+
+test('views: the Preview renders an ActiveCaptain template’s views from its sample waypoint', () => {
+  const marina = AC.templates['waypoints:actcapt:marina']
+  const wp = V.previewWaypoint(marina, AC.waypoints.marina.feature.properties, ' Test ', '')
+  assert.equal(wp.name, 'Test')
+  assert.equal(wp.type, 'actcapt:marina')
+  assert.ok(!('description' in wp))
+  assert.deepEqual(wp.feature.geometry, { type: 'Point', coordinates: [V.SAMPLE_POSITION.longitude, V.SAMPLE_POSITION.latitude] })
+  const options = { formatters: V.previewFormatters(UNITS) }
+  const detail = tv.renderView(marina, wp, 'detail', options)
+  assert.ok(detail.ok, detail.error)
+  assert.ok(detail.markdown.length > 0)
+  const summary = tv.renderSummary(marina, wp, options)
+  assert.equal(summary.source, 'view')
+  assert.ok(summary.markdown.length > 0)
+  assert.equal(V.previewWaypoint(marina, {}, '', 'Notes').description, 'Notes')
+  assert.equal(V.previewWaypoint(marina, {}, '', '').name, 'Sample waypoint')
+})
+
+test('views: plain text of a Markdown tree, on one line', () => {
+  const tree = {
+    type: 'root',
+    children: [
+      { type: 'paragraph', children: [{ type: 'text', value: 'Depth ' }, { type: 'strong', children: [{ type: 'text', value: '3 m' }] }, { type: 'text', value: '\nnext' }] },
+      { type: 'html', value: '<script>x</script>' },
+      { type: 'table', children: [{ type: 'tableRow', children: [{ type: 'tableCell', children: [{ type: 'text', value: 'a' }] }, { type: 'tableCell', children: [{ type: 'inlineCode', value: 'b' }] }] }] },
+      { type: 'paragraph', children: [{ type: 'image', alt: 'logo' }, { type: 'break' }, { type: 'link', children: [{ type: 'text', value: 'site' }] }] }
+    ]
+  }
+  assert.equal(V.plainText(tree), 'Depth 3 m next a b logo site')
+  assert.equal(V.plainText({ type: 'root', children: [] }), '')
+})
+
+test('import: views round-trip verbatim; invalid views make a template invalid', () => {
+  const listing = JSON.parse(JSON.stringify(AC.templates))
+  const parsed = parseImport(JSON.stringify(listing))
+  const items = classifyImport(parsed.templates, new Set(), new Set())
+  assert.ok(items.every((i) => i.status === 'new'))
+  for (const item of items) assert.deepEqual(item.template, stripMeta(AC.templates[item.key]))
+  const extra = { ...imp('custom:v'), views: { detail: { text: 'x', 'x-note': 1 }, map: { text: 'y' } } }
+  assert.deepEqual(classifyImport([extra], new Set(), new Set())[0].template.views, extra.views)
+  const bad = { ...imp('custom:v'), views: { summary: { text: '{{#a' } } }
+  const [item] = classifyImport([bad], new Set(), new Set())
+  assert.equal(item.status, 'invalid')
+  assert.match(item.errors.join(' '), /^Summary view: /)
+})
+
+test('views: detail and summary problems show under their box; the rest stay listed; all still count', () => {
+  const issues = {
+    errors: [{ view: 'detail', message: 'bad' }, { view: 'map', message: 'odd' }, { message: 'views must be an object' }],
+    warnings: [{ view: 'summary', message: 'hmm' }]
+  }
+  const errors = ['Detail view: bad', 'View "map": odd', 'views must be an object', 'id is bad']
+  const warnings = ['Summary view: hmm', 'Field "type" shadows']
+  const split = V.splitViewProblems(errors, warnings, issues)
+  assert.deepEqual(split.byView, {
+    detail: { errors: [{ view: 'detail', message: 'bad' }], warnings: [] },
+    summary: { errors: [], warnings: [{ view: 'summary', message: 'hmm' }] }
+  })
+  assert.deepEqual(split.listedErrors, ['View "map": odd', 'views must be an object', 'id is bad'])
+  assert.deepEqual(split.listedWarnings, ['Field "type" shadows'])
+  assert.deepEqual(errors.length, 4, 'the inputs are not changed')
+})
+
+test('views: render failures and the unit list start in words and the preferred unit', () => {
+  assert.equal(V.renderFailureText('invalid'), 'its text is not valid')
+  assert.equal(V.renderFailureText('invalid', 'Unclosed tag at 3'), 'its text is not valid: Unclosed tag at 3')
+  assert.equal(V.renderFailureText('unsupported-format'), 'its format is not text/markdown')
+  const units = V.unitConversions('m', UNITS.definitions)
+  assert.equal(V.preferredUnit(units, 'depth', { categories: { depth: { targetUnit: 'ft' } } }), 'ft')
+  assert.equal(V.preferredUnit(units, 'depth', { categories: { depth: { targetUnit: 'furlong' } } }), 'm')
+  assert.equal(V.preferredUnit(units, 'depth', undefined), 'm')
+  assert.equal(V.preferredUnit([], 'depth', undefined), undefined)
+})
+
+test('views: the Preview shows rendered views safely', () => {
+  const { createElement } = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const Markdown = require('react-markdown').default
+  const { VIEW_MARKDOWN_OPTIONS, markdownLine } = require(L + 'markdown.js')
+  const html = (md) => renderToStaticMarkup(createElement(Markdown, VIEW_MARKDOWN_OPTIONS, md))
+  const out = html(
+    'Hi <b>bold</b> <img src=x onerror="alert(1)"> [a](javascript:alert(1)) [b](JAVASCRIPT:x) [c]( vbscript:x) ' +
+      '[d](data:text/html,x) [e](&#106;avascript:x) [f][r] ![i](javascript:x) [ok](https://example.com)\n\n' +
+      '[r]: javascript:x\n\n<script>alert(2)</script>\n\n| a | b |\n|---|---|\n| 1 | 2 |'
+  )
+  assert.doesNotMatch(out, /javascript|vbscript|data:|<script|<b>|onerror|<img/i)
+  assert.match(out, /<a href="https:\/\/example.com" target="_blank" rel="noopener noreferrer">ok<\/a>/)
+  assert.match(out, /<span>a<\/span>/, 'a link with its URL removed is plain text')
+  assert.match(out, /<span>i<\/span>/, 'an image with its URL removed is its alt text')
+  assert.match(out, /<table>/)
+  // One line of plain text, from the real parser.
+  assert.equal(markdownLine('**3 m** · <b>x</b> [site](https://e.com)\n\n| a | b |\n|---|---|\n| 1 | 2 |'), '3 m · x site a b 1 2')
+  assert.equal(markdownLine('Fuel\\_dock \\| 2'), 'Fuel_dock | 2')
+})

@@ -58,7 +58,12 @@ const marina = () => ({
   },
   summary: ['minDepth'],
   icon: 'marina',
-  views: { card: ['minDepth'] }
+  display: { card: ['minDepth'] },
+  // A defined view with a format and an unknown member, and an unknown view name.
+  views: {
+    detail: { text: '{{#minDepth}}Depth {{minDepth}}{{/minDepth}}', format: 'text/markdown', 'x-note': 1 },
+    map: { text: '{{minDepth|raw}}' }
+  }
 })
 const KEY = 'waypoints:custom:marina'
 
@@ -149,6 +154,8 @@ test('a validation error rejects and leaves storage unchanged', async () => {
   await assert.rejects(m.setResource('waypoints:waypoint', override), /built-in waypoint type/)
   const dotted = { ...marina(), schema: { ...marina().schema, properties: { 'pump.out': { type: 'boolean' } } } }
   await assert.rejects(m.setResource(KEY, dotted), /"pump\.out" is not allowed/)
+  const badView = { ...marina(), views: { detail: { text: '{{#minDepth}}never closed' } } }
+  await assert.rejects(m.setResource(KEY, badView), /^Error: Detail view: Unclosed section/)
   assert.deepEqual(await m.getResource(KEY), before)
   await rejectsENOENT(m.getResource('waypoints:custom:other'))
 })
@@ -158,6 +165,10 @@ test('warnings are logged and the write proceeds', async () => {
   await m.setResource(KEY, { ...marina(), summary: ['nope'] })
   assert.equal((await m.getResource(KEY)).summary[0], 'nope')
   assert.ok(app.debugs.some((d) => String(d).includes('nope')))
+  // A view naming an undeclared field is a warning (#3407 §1.9), not a rejection.
+  await m.setResource(KEY, { ...marina(), views: { summary: { text: '{{undeclaredThing}}' } } })
+  assert.equal((await m.getResource(KEY)).views.summary.text, '{{undeclaredThing}}')
+  assert.ok(app.debugs.some((d) => String(d).includes('undeclaredThing')))
 })
 
 test('unknown members and keywords survive write and read verbatim', async () => {

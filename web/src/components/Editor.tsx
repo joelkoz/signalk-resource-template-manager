@@ -7,6 +7,7 @@ import { isBuiltinOverride } from '../../../src/shared/builtins'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { validateTemplate } from '../../../src/shared/validate'
+import { viewProblems } from '../../../src/shared/views'
 import { ApiError, saveTemplate } from '../api'
 import { applyFields, FieldModel, FieldRow, fieldProblems, fieldsFromTemplate } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
@@ -14,12 +15,14 @@ import { isDirty } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
+import { applyViews, splitViewProblems, ViewsModel, viewsFromTemplate } from '../lib/views'
 import { FieldsPane } from './FieldsPane'
 import { IconsSection } from './IconsSection'
 import { IdFields } from './IdFields'
 import { ConfirmDialog, ConfirmRequest } from './Modal'
 import { PreviewData, PreviewDialog } from './PreviewDialog'
 import { usageMessage } from './usage'
+import { ViewsSection } from './ViewsSection'
 
 export interface EditorProps {
   template: Template
@@ -43,6 +46,8 @@ interface State {
   includeDescription: boolean
   /** The namespace and id while the template has never been saved. */
   idDraft: IdDraft
+  /** The Detail and Summary view boxes. */
+  views: ViewsModel
 }
 
 function stateFrom(t: Template, saved: boolean): State {
@@ -53,13 +58,14 @@ function stateFrom(t: Template, saved: boolean): State {
     fields: fieldsFromTemplate(t, saved),
     icons: iconsFromTemplate(t),
     includeDescription: includesDescription(t),
-    idDraft: draftFromId(t.id, t.name)
+    idDraft: draftFromId(t.id, t.name),
+    views: viewsFromTemplate(t)
   }
 }
 
 function compose(s: State, id: string): Template {
   const t = withIncludeDescription(withDescription({ ...s.base, id, name: s.name }, s.description), s.includeDescription)
-  return applyIcons(applyFields(t, s.fields), s.icons)
+  return applyViews(applyIcons(applyFields(t, s.fields), s.icons), s.views)
 }
 
 /**
@@ -132,7 +138,10 @@ export function Editor(props: EditorProps) {
     errors.push(...iconErrors(state.icons))
     const rows = fieldProblems(state.fields.rows, state.base.resourceType)
     errors.push(...rows.errors)
-    return { errors, warnings: [...v.warnings, ...rows.warnings] }
+    // A view box shows its own problems under it and the list above leaves
+    // them out; `errors` keeps them all, so they still block Save.
+    const warnings = [...v.warnings, ...rows.warnings]
+    return { errors, warnings, ...splitViewProblems(errors, warnings, viewProblems(working)) }
   }, [working, state, saved, key, id, props.existingKeys])
 
   const askUsage = (title: string, body: ReactNode, confirmLabel: string, go: () => void) => {
@@ -319,13 +328,13 @@ export function Editor(props: EditorProps) {
         </section>
       ) : (
         <>
-          {(problems.errors.length > 0 || problems.warnings.length > 0) && (
+          {(problems.listedErrors.length > 0 || problems.listedWarnings.length > 0) && (
             <div className="problems" aria-live="polite">
-              {problems.errors.length > 0 && (
-                <ul className="error">{problems.errors.map((e) => <li key={e}>{e}</li>)}</ul>
+              {problems.listedErrors.length > 0 && (
+                <ul className="error">{problems.listedErrors.map((e) => <li key={e}>{e}</li>)}</ul>
               )}
-              {problems.warnings.length > 0 && (
-                <ul className="warning">{problems.warnings.map((w) => <li key={w}>{w}</li>)}</ul>
+              {problems.listedWarnings.length > 0 && (
+                <ul className="warning">{problems.listedWarnings.map((w) => <li key={w}>{w}</li>)}</ul>
               )}
             </div>
           )}
@@ -378,6 +387,22 @@ export function Editor(props: EditorProps) {
                 onIncludeDescriptionChange={(includeDescription) => setState({ ...state, includeDescription })}
                 onChange={(fields) => setState({ ...state, fields })}
                 confirmSavedChange={(what, row, go) => (saved ? confirmSavedChange(what, row, go) : go())}
+              />
+              <ViewsSection
+                template={working}
+                model={state.views}
+                issues={problems.byView}
+                readOnly={props.readOnly}
+                onChange={(name, text) => setState((s) => ({ ...s, views: { ...s.views, [name]: text } }))}
+                confirmReplace={(go) =>
+                  setConfirm({
+                    title: 'Replace the Detail view?',
+                    message: <p>Generate writes a new table of every field in place of the text in the Detail box.</p>,
+                    confirmLabel: 'Replace',
+                    danger: true,
+                    onConfirm: go
+                  })
+                }
               />
             </fieldset>
           </div>

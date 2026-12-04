@@ -45,7 +45,9 @@ export function App() {
   const [server, setServer] = useState<ServerData>({
     symbols: [],
     categories: quantityCategories(undefined, undefined),
-    activeUnits: undefined
+    activeUnits: undefined,
+    unitDefinitions: undefined,
+    customUnitDefinitions: undefined
   })
   const [editing, setEditing] = useState<Editing | null>(null)
   const [dialog, setDialog] = useState<'new' | 'import' | null>(null)
@@ -74,9 +76,17 @@ export function App() {
       settle(api.listSymbols()),
       settle(api.getUnitCategories()),
       settle(api.getCustomUnitCategories()),
-      settle(api.getActiveUnitPreferences())
-    ]).then(([symbols, core, custom, active]) =>
-      setServer({ symbols: symbols ?? [], categories: quantityCategories(core, custom), activeUnits: active })
+      settle(api.getActiveUnitPreferences()),
+      settle(api.getUnitDefinitions()),
+      settle(api.getCustomUnitDefinitions())
+    ]).then(([symbols, core, custom, active, definitions, customDefinitions]) =>
+      setServer({
+        symbols: symbols ?? [],
+        categories: quantityCategories(core, custom),
+        activeUnits: active,
+        unitDefinitions: definitions,
+        customUnitDefinitions: customDefinitions
+      })
     )
   }, [reload])
 
