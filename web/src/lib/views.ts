@@ -347,7 +347,8 @@ const SAMPLE_FORMATS: Record<string, string> = {
 
 /**
  * A value the form accepts for one property, or undefined when there is no
- * safe one to make up (a `pattern`, an unknown `format`, an object or array).
+ * safe one to make up (a `pattern`, an unknown `format`, an exclusive limit
+ * or `multipleOf`, an object or array).
  * Choices take their first value, yes/no is Yes (so its section shows),
  * numbers are 1 moved inside their limits (in the base unit), text is
  * "Sample <title>" cut to its maximum length.
@@ -364,19 +365,25 @@ export function sampleValue(key: string, prop: unknown): unknown {
   const type = typeOf(prop)
   if (type === 'boolean') return true
   if (type === 'number' || type === 'integer') {
+    // Limits a made-up number cannot be sure to meet: leave the field empty.
+    if (prop.exclusiveMinimum !== undefined || prop.exclusiveMaximum !== undefined || prop.multipleOf !== undefined) {
+      return undefined
+    }
     const min = typeof prop.minimum === 'number' ? prop.minimum : undefined
     const max = typeof prop.maximum === 'number' ? prop.maximum : undefined
     let v = 1
     if (min !== undefined && v < min) v = min
     if (max !== undefined && v > max) v = max
-    if (type === 'integer') {
-      v = Math.ceil(v)
-      if (max !== undefined && v > max) return undefined
+    if (type === 'integer' && !Number.isInteger(v)) {
+      v = min !== undefined && v === min ? Math.ceil(v) : Math.floor(v)
+      if ((min !== undefined && v < min) || (max !== undefined && v > max)) return undefined
     }
     return v
   }
   if (type !== 'string') return undefined
-  if (typeof prop.format === 'string') return SAMPLE_FORMATS[prop.format]
+  if (typeof prop.format === 'string') {
+    return Object.hasOwn(SAMPLE_FORMATS, prop.format) ? SAMPLE_FORMATS[prop.format] : undefined
+  }
   if (prop.pattern !== undefined) return undefined
   const title = typeof prop.title === 'string' && prop.title.trim() ? prop.title.trim() : key
   let text = `Sample ${title}`
@@ -406,6 +413,8 @@ export function withSampleValues(t: Template, data: Record<string, unknown>): Re
 /**
  * Whether a view rendered to nothing a reader would see: no text and no
  * image. A view whose every part is in a section for an empty field does.
+ * `line` is `markdownLine` (lib/markdown.ts), passed in because that module
+ * imports `plainText` from this one.
  */
 export function rendersBlank(markdown: string, line: (markdown: string) => string): boolean {
   return markdown.trim() === '' || (line(markdown) === '' && !/!\[/.test(markdown))

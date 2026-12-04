@@ -126,10 +126,12 @@ function PreviewContent({
       })
     }
     const summary = renderSummary(template, resource, options)
+    const detail = getView(template, 'detail') ? renderView(template, resource, 'detail', options) : null
     return {
       summary: markdownLine(summary.markdown),
       summaryFromView: summary.source === 'view',
-      detail: getView(template, 'detail') ? renderView(template, resource, 'detail', options) : null,
+      detail,
+      detailBlank: detail?.ok === true && rendersBlank(detail.markdown, markdownLine),
       placesDescription: usesDescription(getView(template, 'detail'))
     }
   }, [template, data, waypointName, waypointDescription, server])
@@ -206,17 +208,19 @@ function PreviewContent({
       {rendered.detail && (
         <fieldset className="preview-group">
           <legend>Detail view</legend>
-          {rendered.detail.ok && rendersBlank(rendered.detail.markdown, markdownLine) ? (
-            <p className="hint" role="status">
-              The Detail view shows nothing for this waypoint: every part of it is in a section for a field that has no
-              value here. Enter values in the form above, or use Fill in sample values.
-            </p>
-          ) : rendered.detail.ok ? (
+          {rendered.detail.ok ? (
             <>
               {!rendered.placesDescription && waypointDescription.trim() && (
                 <p className="hint">The chartplotter shows the waypoint’s description too: this view does not print it.</p>
               )}
-              <ViewMarkdown markdown={rendered.detail.markdown} />
+              {rendered.detailBlank ? (
+                <p className="hint" role="status">
+                  The Detail view shows nothing for these values. Enter values in the form above, or use Fill in sample
+                  values.
+                </p>
+              ) : (
+                <ViewMarkdown markdown={rendered.detail.markdown} />
+              )}
             </>
           ) : (
             <p className="error">

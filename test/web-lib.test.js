@@ -1105,7 +1105,7 @@ test('views: the Preview shows rendered views safely', () => {
 })
 
 // ---- views authoring fixes: Save explains itself; the Preview never shows a blank view unexplained ----
-test('editorState: a view edit makes a saved template dirty, so Save is enabled', () => {
+test('editorState: a view box edit reaches the dirty check, so Save is enabled (the path of the Save report)', () => {
   const { saveBlocker } = require(L + 'editorState.js')
   const t = viewTemplate({ detail: { text: '{{kind}}' } })
   const pretty = (x) => JSON.stringify(x, null, 2)
@@ -1146,6 +1146,14 @@ test('views: sample values fit each field, keep what was entered, and skip what 
   assert.equal(V.sampleValue('k', { type: 'number', maximum: 0.5 }), 0.5)
   assert.equal(V.sampleValue('k', { type: 'integer', minimum: 2.5 }), 3)
   assert.equal(V.sampleValue('k', { type: 'integer', minimum: 0.2, maximum: 0.8 }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'integer', maximum: 0.5 }), 0)
+  assert.equal(V.sampleValue('k', { type: 'integer', minimum: -3.5, maximum: -1.5 }), -2)
+  assert.equal(V.sampleValue('k', { type: 'number', exclusiveMaximum: 1 }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'number', exclusiveMinimum: 0 }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'number', multipleOf: 3 }), undefined)
+  // an inherited name is not a known format
+  assert.equal(V.sampleValue('k', { type: 'string', format: 'constructor' }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'string', format: 'toString' }), undefined)
   assert.equal(V.sampleValue('k', { type: ['integer', 'null'] }), 1)
   assert.equal(V.sampleValue('k', { type: 'string', format: 'date-time' }), V.SAMPLE_DATE_TIME)
   assert.equal(V.sampleValue('k', { type: 'string', format: 'uri' }), 'https://example.com')
