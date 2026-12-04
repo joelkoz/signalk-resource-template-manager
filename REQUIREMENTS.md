@@ -481,6 +481,12 @@ the kind), and last, on one line, **required** and **show in summary**:
 - For an authored kind, keywords the row does not manage (for example
   `pattern` on a Text field, `default`, `examples`, `x-` keywords) are kept
   untouched on save.
+- Changing a field's kind removes the kind keywords (`maxLength`, `enum`,
+  `minimum`, `maximum`, `x-sk-category`, `format`) the new kind does not
+  manage. Changing to Date and time also removes `pattern` and `minLength`,
+  which no timestamp is written to meet. A limit the new kind manages but the
+  old one did not read (a `maxLength` on a date-time, say) is shown in the
+  row, since it is written back.
 
 **Number categories and units.** A number that holds a physical quantity
 declares `x-sk-category`: a Signal K Unit Preferences category such as
@@ -572,8 +578,9 @@ the focus out of the field being typed in.
   above (or "Sample waypoint"), the template name, and the summary line built
   from the `summary` fields' current form values (number fields with a known
   category in the user's units, whole numbers as entered, booleans as Yes/No,
-  date-times in local date and time, empty values omitted): the same values
-  the form above shows.
+  Date and time fields in local date and time, empty values omitted): the
+  same values the form above shows. A date-time `enum` (a locked row) shows
+  as stored, as the form does.
 - Date and time fields use the form library's own date and time picker,
   which keeps the form data as an ISO 8601 timestamp in UTC.
 - The preview's form data is scratch state: it is kept while the editor is
@@ -771,10 +778,12 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   keywords on an authored kind survive; property order survives; `required`
   and `summary` rebuild in field order.
 - Date and time: `format: "date-time"` reads as the kind and is written by
-  it; changing to or from it adds or removes the `format`; other formats and
-  a date-time `enum` stay locked. `dateTime` accepts strict RFC 3339 only
-  (no 30 February, no hour 24, an offset required) and shows anything else
-  as stored.
+  it; changing to or from it (Text, Choice, Number) adds or removes the
+  `format`, and entering it removes `pattern` / `minLength`; other formats
+  and a date-time `enum` stay locked (`isDateTimeProperty`). `dateTime`
+  accepts strict RFC 3339 only, the same as Freeboard-SK (a `T`, an offset,
+  no 30 February, no hour 24, no second 60), and shows anything else as
+  stored. A kind change shows saved limits the old kind did not read.
 - Icons model: Any ↔ list; patterns keep their position and are never
   removed by picker edits; default-icon rules.
 - `formula`: the shipped arithmetic formulas (multiplication, temperature

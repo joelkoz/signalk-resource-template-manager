@@ -7,7 +7,7 @@ const { makeConverter, displayNumber, formatForDisplay, convertsUnits } = requir
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
-const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch } = require(L + 'fields.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
 const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
@@ -276,13 +276,14 @@ test('fields: Date and time writes format date-time; changing kind adds or remov
   assert.deepEqual(out.schema.properties.when, {
     type: 'string', format: 'date-time', title: 'Last updated', default: '2026-01-01T00:00:00Z'
   })
-  // Text → Date and time drops maxLength and adds the format
+  // Text → Date and time drops maxLength and the string constraints no
+  // timestamp meets (pattern), adds the format, keeps the rest
   Object.assign(row('notes'), withKind(row('notes'), 'datetime'))
   // Date and time → Text drops the format
   Object.assign(row('when'), withKind(row('when'), 'text'))
   out = applyFields(t, m)
   assert.deepEqual(out.schema.properties.notes, {
-    type: 'string', title: 'Notes', pattern: '^a', default: 'a', 'x-z': 1, format: 'date-time'
+    type: 'string', title: 'Notes', default: 'a', 'x-z': 1, format: 'date-time'
   })
   assert.deepEqual(out.schema.properties.when, { type: 'string', title: 'Last updated', default: '2026-01-01T00:00:00Z' })
   // a new Date and time row
@@ -297,12 +298,57 @@ test('fields: Date and time writes format date-time; changing kind adds or remov
   assert.deepEqual(out.schema.properties.whenList, sample().schema.properties.whenList)
 })
 
+test('fields: Date and time to and from Choice and Number', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = (k) => m.rows.find((r) => r.key === k)
+  Object.assign(row('when'), withKind(row('when'), 'choice'), { choices: ['a'] })
+  Object.assign(row('minDepth'), withKind(row('minDepth'), 'datetime'))
+  Object.assign(row('fuel'), withKind(row('fuel'), 'datetime'))
+  const out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.when, { type: 'string', title: 'Updated', default: '2026-01-01T00:00:00Z', enum: ['a'] })
+  assert.deepEqual(out.schema.properties.minDepth, { title: 'Min depth', type: 'string', examples: [1], format: 'date-time' })
+  assert.deepEqual(out.schema.properties.fuel, { type: 'string', title: 'Fuel', format: 'date-time' })
+})
+
+test('fields: isDateTimeProperty is the plain date-time string only', () => {
+  assert.equal(isDateTimeProperty({ type: 'string', format: 'date-time' }), true)
+  assert.equal(isDateTimeProperty({ type: 'string', format: 'date-time', readOnly: true, title: 'x' }), true)
+  assert.equal(isDateTimeProperty({ type: 'string', format: 'date-time', enum: ['2026-01-01T00:00:00Z'] }), false)
+  assert.equal(isDateTimeProperty({ type: 'string', format: 'date-time', oneOf: [] }), false)
+  assert.equal(isDateTimeProperty({ type: 'string', format: 'date' }), false)
+  assert.equal(isDateTimeProperty({ type: 'number', format: 'date-time' }), false)
+  assert.equal(isDateTimeProperty(undefined), false)
+})
+
+test('fields: a kind change shows saved limits the old kind did not read', () => {
+  const t = {
+    resourceType: 'waypoints', id: 'custom:a', name: 'A',
+    schema: { type: 'object', properties: {
+      when: { type: 'string', format: 'date-time', maxLength: 40 },
+      flag: { type: 'boolean', minimum: 1, maximum: 9 }
+    } }
+  }
+  const m = fieldsFromTemplate(t)
+  const when = withKind(m.rows[0], 'text')
+  const flag = withKind(m.rows[1], 'number')
+  assert.equal(when.maxLength, 40)
+  assert.deepEqual([flag.minimum, flag.maximum], [1, 9])
+  const out = applyFields(t, { ...m, rows: [when, flag] })
+  assert.deepEqual(out.schema.properties.when, { type: 'string', maxLength: 40 })
+  assert.deepEqual(out.schema.properties.flag, { type: 'number', minimum: 1, maximum: 9 })
+})
+
 test('dateTime: strict RFC 3339 shows locally; anything else as stored', () => {
   const iso = '2026-04-17T11:34:10.679Z'
   assert.equal(parseDateTime(iso), Date.UTC(2026, 3, 17, 11, 34, 10, 679))
   assert.equal(parseDateTime('2026-04-17T13:34:10+02:00'), Date.UTC(2026, 3, 17, 11, 34, 10))
   assert.equal(formatDateTime(iso), new Date(iso).toLocaleString())
-  for (const bad of ['2026-02-30T00:00:00Z', '2026-04-17T24:00:00Z', '2026-04-17', '2026-04-17T11:34:10', '1', 'soon', '']) {
+  assert.equal(parseDateTime('2026-04-17t11:34:10z'), Date.UTC(2026, 3, 17, 11, 34, 10))
+  for (const bad of [
+    '2026-02-30T00:00:00Z', '2026-04-17T24:00:00Z', '2026-04-17T11:34:60Z', '2026-04-17T11:34:10+24:00',
+    '2026-04-17 11:34:10Z', '2026-04-17', '2026-04-17T11:34:10', '1', 'soon', ''
+  ]) {
     assert.equal(parseDateTime(bad), null, bad)
     assert.equal(formatDateTime(bad), bad, bad)
   }

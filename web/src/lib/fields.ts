@@ -83,6 +83,26 @@ const ALL_KIND_KEYWORDS = ['maxLength', 'enum', 'minimum', 'maximum', CATEGORY_K
 /** The one `format` the editor authors (an RFC 3339 timestamp). */
 export const DATE_TIME_FORMAT = 'date-time'
 
+// String constraints that no timestamp is written to satisfy: switching a
+// field to Date and time removes them, or every picked date would fail them.
+const DROPPED_ENTERING_DATETIME = ['pattern', 'minLength']
+
+/**
+ * True for the Date and time shape: a string with `format: "date-time"`, no
+ * `enum` and no other keyword that changes what the value is. The same test
+ * a chartplotter applies before showing the value as a local date.
+ */
+export function isDateTimeProperty(prop: unknown): boolean {
+  if (typeof prop !== 'object' || prop === null || Array.isArray(prop)) return false
+  const p = prop as PropertySchema
+  return (
+    p.type === 'string' &&
+    p.format === DATE_TIME_FORMAT &&
+    !('enum' in p) &&
+    STRUCTURAL.filter((k) => k in p).length === 1
+  )
+}
+
 let uidCounter = 0
 const nextUid = () => `f${++uidCounter}`
 
@@ -115,12 +135,10 @@ function parseProperty(prop: unknown): Parsed {
   const description = optionalString(p.description)
   if (title === null || description === null) return locked
   if (p.readOnly === true) return { ...locked, title }
-  const structural = STRUCTURAL.filter((k) => k in p)
   // Only the plain shape is the Date and time kind; with an enum it is a
   // fixed list of instants, which the editor cannot author.
-  const dateTime =
-    p.type === 'string' && p.format === DATE_TIME_FORMAT && structural.length === 1 && !('enum' in p)
-  if (structural.length > 0 && !dateTime) return { ...locked, title }
+  const dateTime = isDateTimeProperty(p)
+  if (!dateTime && STRUCTURAL.some((k) => k in p)) return { ...locked, title }
 
   const base = { title, description, choices: [] as string[] }
   if (dateTime) return { ...base, kind: 'datetime' }
@@ -253,6 +271,7 @@ function toProperty(row: FieldRow): PropertySchema {
         delete prop[keyword]
       }
     }
+    if (row.kind === 'datetime') for (const keyword of DROPPED_ENTERING_DATETIME) delete prop[keyword]
   }
   return prop
 }
@@ -363,9 +382,22 @@ export function relockKey(row: FieldRow): FieldRow {
  * to that: the editor then shows what will be written.
  */
 export function withKind(row: FieldRow, kind: Exclude<Kind, 'locked'>): FieldRow {
-  if (kind !== 'integer') return { ...row, kind }
+  // A limit the row has not read (its saved kind did not manage it) is still
+  // written back from the saved definition; show it, so the editor shows
+  // what will be written.
+  const saved = (keyword: string) => {
+    const v = row.original?.[keyword]
+    return typeof v === 'number' && Number.isFinite(v) ? v : undefined
+  }
+  const next: FieldRow = { ...row, kind }
+  if (kind === 'text') next.maxLength = row.maxLength ?? saved('maxLength')
+  if (kind === 'number' || kind === 'integer') {
+    next.minimum = row.minimum ?? saved('minimum')
+    next.maximum = row.maximum ?? saved('maximum')
+  }
+  if (kind !== 'integer') return next
   const original = row.original?.[CATEGORY_KEYWORD]
-  return { ...row, kind, category: typeof original === 'string' ? original : undefined }
+  return { ...next, category: typeof original === 'string' ? original : undefined }
 }
 
 /** The patch for a label edit: an unsaved row's key follows the label until typed. */
