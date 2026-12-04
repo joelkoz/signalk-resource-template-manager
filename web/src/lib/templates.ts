@@ -1,4 +1,6 @@
-import { PLUGIN_ID, Template } from '../../../src/shared/types'
+import { joinKey } from '../../../src/shared/key'
+import { Template } from '../../../src/shared/types'
+import { DEFAULT_NAMESPACE, draftId, IdDraft } from './templateId'
 
 export function blankTemplate(name: string, id: string): Template {
   return {
@@ -12,18 +14,20 @@ export function blankTemplate(name: string, id: string): Template {
 }
 
 /**
- * A copy of `source` under a new name and id (REQUIREMENTS §7.3). A copy of
- * another provider's template drops the flags that describe that provider's
+ * A copy of `source` under a new name and id (REQUIREMENTS §7.3). `foreign`
+ * says the source is another provider's: its key is not in this plugin's own
+ * listing (the same rule the rest of the app uses). Such a copy drops the
+ * flags that describe that provider's
  * own data: `readOnly: true` on its properties (values the provider writes;
  * in the user's template nobody would, so the fields would be unfillable and
  * locked in the editor) and `userCreatable: false` (waypoints only that
  * provider creates; the user's copy would be missing from a chartplotter's
  * list of templates to create a waypoint from).
  */
-export function copyTemplate(source: Template, name: string, id: string): Template {
-  const { id: _id, name: _name, $source: from, timestamp: _t, ...rest } = structuredClone(source)
+export function copyTemplate(source: Template, name: string, id: string, foreign: boolean): Template {
+  const { id: _id, name: _name, $source: _s, timestamp: _t, ...rest } = structuredClone(source)
   const properties = rest.schema?.properties
-  if (from !== PLUGIN_ID) {
+  if (foreign) {
     if (rest.userCreatable === false) delete rest.userCreatable
     if (properties && typeof properties === 'object') {
       for (const prop of Object.values(properties)) {
@@ -103,11 +107,6 @@ export function withIncludeDescription<T extends Template>(t: T, include: boolea
   return out
 }
 
-/** True when `template` is published by a provider other than this plugin. */
-export function fromOtherProvider(template: { $source?: unknown }): boolean {
-  return template.$source !== PLUGIN_ID
-}
-
 export const CUSTOM_SUFFIX = ' (Custom)'
 
 /**
@@ -121,8 +120,44 @@ export function customCopyName(name: string): string {
   return `${base || name.trim()}${CUSTOM_SUFFIX}`
 }
 
-/** The source id's part after its namespace (all of a bare id). */
+/**
+ * The source id's part after its namespace (all of a bare id), made into a
+ * valid id part: runs of characters an id part may not hold (whitespace, ":",
+ * "/", "\\", NUL) become "-".
+ */
 export function localIdOf(id: string): string {
   const i = id.indexOf(':')
-  return i >= 0 ? id.slice(i + 1) : id
+  const local = i >= 0 ? id.slice(i + 1) : id
+  return local.replace(/[\s/\\:\u0000]+/g, '-').replace(/^-+|-+$/g, '')
+}
+
+/** What the New dialog last filled in, to tell an untouched default from the user's own entry. */
+export interface CopyDefaults {
+  name: string
+  draft: IdDraft
+}
+
+/**
+ * The editable defaults for a copy of another provider's template: the
+ * "(Custom)" name and the source's id under `custom`, made unique against
+ * `existingKeys` with "-2", "-3", … (`actcapt:marina` → `custom:marina`, or
+ * `custom:marina-2` if that is taken). The id does not follow later name edits.
+ */
+export function copyDefaults(source: Template, existingKeys: ReadonlySet<string>): CopyDefaults {
+  const name = customCopyName(source.name)
+  const base = localIdOf(source.id) || 'copy'
+  let local = base
+  for (let n = 2; existingKeys.has(joinKey(source.resourceType, `${DEFAULT_NAMESPACE}:${local}`)); n++) {
+    local = `${base}-${n}`
+  }
+  return { name, draft: { namespace: DEFAULT_NAMESPACE, local, localEdited: true } }
+}
+
+/**
+ * True when the dialog's name and id are free to be replaced by defaults:
+ * still empty (and the id not typed), or exactly the defaults last filled in.
+ */
+export function untouchedByUser(last: CopyDefaults | null, name: string, draft: IdDraft): boolean {
+  if (last) return last.name === name && draftId(last.draft) === draftId(draft)
+  return name.trim() === '' && !draft.localEdited && draft.namespace === DEFAULT_NAMESPACE
 }

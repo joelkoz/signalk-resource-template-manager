@@ -10,7 +10,7 @@ const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKe
 const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
-const { copyTemplate, customCopyName, localIdOf, fromOtherProvider, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
+const { copyTemplate, customCopyName, localIdOf, copyDefaults, untouchedByUser, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
 const { isDirty } = require(L + 'editorState.js')
 const { parseDateTime, formatDateTime } = require(L + 'dateTime.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
@@ -588,7 +588,7 @@ test('export: listing shape without metadata', () => {
 // ---- templates -----------------------------------------------------------
 test('copy takes every member except id, name and metadata', () => {
   const src = { ...sample(), $source: 'other', timestamp: 't', views: { x: 1 } }
-  const copy = copyTemplate(src, 'My marina', 'acme:my-marina')
+  const copy = copyTemplate(src, 'My marina', 'acme:my-marina', true)
   assert.equal(copy.id, 'acme:my-marina')
   assert.equal(copy.name, 'My marina')
   assert.equal('$source' in copy, false)
@@ -601,8 +601,8 @@ test('copy takes every member except id, name and metadata', () => {
     resourceType: 'waypoints', id: 'custom:dive-site', name: 'Dive site', includeDescription: true, schema: { type: 'object', properties: {} }
   })
   // a copy keeps the source's setting, including its absence
-  assert.equal('includeDescription' in copyTemplate(sample(), 'X', 'custom:x'), false)
-  assert.equal(copyTemplate({ ...sample(), includeDescription: true }, 'X', 'custom:x').includeDescription, true)
+  assert.equal('includeDescription' in copyTemplate(sample(), 'X', 'custom:x', false), false)
+  assert.equal(copyTemplate({ ...sample(), includeDescription: true }, 'X', 'custom:x', false).includeDescription, true)
 })
 
 test('copy defaults: "(Custom)" name and the source id under custom', () => {
@@ -616,9 +616,37 @@ test('copy defaults: "(Custom)" name and the source id under custom', () => {
   assert.equal(customCopyName('(AC)'), '(AC) (Custom)')
   assert.equal(localIdOf('actcapt:marina'), 'marina')
   assert.equal(localIdOf('marina'), 'marina')
-  assert.equal(localIdOf('a:b:c'), 'b:c')
-  assert.equal(fromOtherProvider({ $source: 'signalk-activecaptain-structured' }), true)
-  assert.equal(fromOtherProvider({ $source: 'signalk-resource-template-manager' }), false)
+  // made into a valid id part
+  assert.equal(localIdOf('a:b:c'), 'b-c')
+  assert.equal(localIdOf('acme:dive site/2'), 'dive-site-2')
+  assert.equal(localIdOf('acme::'), '')
+})
+
+test('copy defaults: unique id under custom, not following the name', () => {
+  const src = { resourceType: 'waypoints', id: 'actcapt:marina', name: 'Marina (ActiveCaptain)', schema: { type: 'object' } }
+  const d = copyDefaults(src, new Set())
+  assert.deepEqual(d, { name: 'Marina (Custom)', draft: { namespace: 'custom', local: 'marina', localEdited: true } })
+  // taken ids get -2, -3, …
+  const taken = new Set(['waypoints:custom:marina', 'waypoints:custom:marina-2'])
+  assert.equal(copyDefaults(src, taken).draft.local, 'marina-3')
+  // an id with nothing usable after its namespace
+  assert.equal(copyDefaults({ ...src, id: 'acme::' }, new Set()).draft.local, 'copy')
+})
+
+test('copy defaults replace only an untouched name and id', () => {
+  const empty = { namespace: 'custom', local: '', localEdited: false }
+  // nothing entered yet
+  assert.equal(untouchedByUser(null, '', empty), true)
+  // the user typed a name, a namespace or an id
+  assert.equal(untouchedByUser(null, 'Dive site', { ...empty, local: 'dive-site' }), false)
+  assert.equal(untouchedByUser(null, '', { ...empty, namespace: 'acme' }), false)
+  assert.equal(untouchedByUser(null, '', { ...empty, local: 'x', localEdited: true }), false)
+  // still exactly the last defaults, or changed since
+  const last = { name: 'Marina (Custom)', draft: { namespace: 'custom', local: 'marina', localEdited: true } }
+  assert.equal(untouchedByUser(last, 'Marina (Custom)', last.draft), true)
+  assert.equal(untouchedByUser(last, 'My marina', last.draft), false)
+  assert.equal(untouchedByUser(last, 'Marina (Custom)', { ...last.draft, local: 'mine' }), false)
+  assert.equal(untouchedByUser(last, 'Marina (Custom)', { ...last.draft, namespace: 'acme' }), false)
 })
 
 test('copy of another provider drops readOnly and userCreatable: false; an own copy keeps them', () => {
@@ -634,11 +662,11 @@ test('copy of another provider drops readOnly and userCreatable: false; an own c
     } }
   })
   const theirs = src('signalk-activecaptain-structured')
-  const other = copyTemplate(theirs, 'X', 'custom:x')
+  const other = copyTemplate(theirs, 'X', 'custom:x', true)
   assert.equal('userCreatable' in other, false)
   assert.equal(theirs.userCreatable, false)
   // userCreatable: true is left alone
-  assert.equal(copyTemplate({ ...theirs, userCreatable: true }, 'X', 'custom:x').userCreatable, true)
+  assert.equal(copyTemplate({ ...theirs, userCreatable: true }, 'X', 'custom:x', true).userCreatable, true)
   assert.deepEqual(other.schema.properties.a, { type: 'string', title: 'A' })
   assert.deepEqual(other.schema.properties.b, { type: 'string', enum: ['Yes', 'No'] })
   // only the property's own flag; nested definitions are copied as they are
@@ -651,9 +679,11 @@ test('copy of another provider drops readOnly and userCreatable: false; an own c
   assert.equal(theirs.schema.properties.a.readOnly, true)
   assert.equal(theirs.schema.properties.c.readOnly, true)
   // an own template keeps its readOnly
-  const own = copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x')
+  const own = copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x', false)
   assert.equal(own.schema.properties.a.readOnly, true)
   assert.equal(own.userCreatable, false)
+  // whose template it is comes from the caller (this plugin's own listing), not $source
+  assert.equal('readOnly' in copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x', true).schema.properties.a, false)
 })
 
 // ---- editor state --------------------------------------------------------
