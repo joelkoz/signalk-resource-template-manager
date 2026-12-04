@@ -12,7 +12,7 @@ import { ServerData, useServerData } from '../context'
 import { convertsUnits, makeConverter } from '../lib/unitDisplay'
 import { includesDescription } from '../lib/templates'
 import { markdownLine } from '../lib/markdown'
-import { previewFormatters, previewWaypoint, renderFailureText } from '../lib/views'
+import { previewFormatters, previewWaypoint, renderFailureText, rendersBlank, withSampleValues } from '../lib/views'
 import { IconImage } from './IconImage'
 import { Modal } from './Modal'
 import { NumberInput } from './NumberInput'
@@ -65,6 +65,9 @@ function uiSchemaFor(template: Template, server: ServerData): UiSchema {
 }
 
 export type PreviewData = Record<string, unknown>
+
+/** What Fill in sample values puts in an empty Description box. */
+const SAMPLE_DESCRIPTION = 'A sample description.'
 
 interface PreviewProps {
   /** The template to preview, or why it cannot be previewed. */
@@ -123,10 +126,12 @@ function PreviewContent({
       })
     }
     const summary = renderSummary(template, resource, options)
+    const detail = getView(template, 'detail') ? renderView(template, resource, 'detail', options) : null
     return {
       summary: markdownLine(summary.markdown),
       summaryFromView: summary.source === 'view',
-      detail: getView(template, 'detail') ? renderView(template, resource, 'detail', options) : null,
+      detail,
+      detailBlank: detail?.ok === true && rendersBlank(detail.markdown, markdownLine),
       placesDescription: usesDescription(getView(template, 'detail'))
     }
   }, [template, data, waypointName, waypointDescription, server])
@@ -136,6 +141,20 @@ function PreviewContent({
     <div className="preview">
       <fieldset className="preview-group">
         <legend>Input form</legend>
+        <div className="preview-fill">
+          <button
+            type="button"
+            onClick={() => {
+              onDataChange(withSampleValues(template, data))
+              if (includesDescription(template) && !waypointDescription.trim()) {
+                onWaypointDescriptionChange(SAMPLE_DESCRIPTION)
+              }
+            }}
+          >
+            Fill in sample values
+          </button>
+          <span className="hint">Puts a sample value in every empty field, so the views below have something to show.</span>
+        </div>
         {/* Every waypoint has its own name and description; they are not template properties. */}
         <div className="form-group">
           <label className="control-label" htmlFor="preview-waypoint-name">Name</label>
@@ -194,7 +213,14 @@ function PreviewContent({
               {!rendered.placesDescription && waypointDescription.trim() && (
                 <p className="hint">The chartplotter shows the waypoint’s description too: this view does not print it.</p>
               )}
-              <ViewMarkdown markdown={rendered.detail.markdown} />
+              {rendered.detailBlank ? (
+                <p className="hint" role="status">
+                  The Detail view shows nothing for these values. Enter values in the form above, or use Fill in sample
+                  values.
+                </p>
+              ) : (
+                <ViewMarkdown markdown={rendered.detail.markdown} />
+              )}
             </>
           ) : (
             <p className="error">

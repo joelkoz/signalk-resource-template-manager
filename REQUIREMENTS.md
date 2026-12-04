@@ -473,6 +473,18 @@ usable at 360 px wide. The editor bar holds, left to right, **Preview**, the
 **Form / JSON** toggle (§7.8), **Cancel** and **Save**; they are always
 visible.
 
+A disabled **Save** says why (`saveBlocker` in
+`web/src/lib/editorState.ts`). Its tooltip, also read by screen readers,
+gives the reason: "No changes to save", or "Fix the N problems marked in red
+to save" (errors come first). While the form has errors, a **⚠ N problems**
+button sits beside Save, visible on touch screens too, and jumps to the
+first one: it scrolls to and
+focuses the list above the panes, or the view box whose problem it is when
+only view boxes have errors. Without it, a user editing a view at the bottom
+of a long template sees Save stay disabled with the reason far out of sight.
+The JSON tab checks on Save instead (§7.8), so its errors never disable the
+button.
+
 **Pane 1 — Details**
 
 - Template name (the template `name`; required; editable at any time).
@@ -768,6 +780,26 @@ moves the focus out of the field being typed in.
 - The preview's form data is scratch state: it is kept while the editor is
   open, so values typed in one opening are there in the next, and is never
   saved.
+- **Fill in sample values**, at the top of the Input form, puts a sample
+  value in every empty field (`withSampleValues` in `web/src/lib/views.ts`)
+  and, when the Description box is offered and empty, a sample description.
+  A value already entered is kept, a No included. A choice takes its first
+  value, yes/no is Yes (so its section shows), a number is 1 moved inside its
+  min and max (stored in the base unit, so shown converted), a date-time a
+  fixed time, `uri`/`email`/`date`/`time` formats a fixed example, and text
+  "Sample <title>" cut to its maximum length. A field with no made-up value
+  sure to pass (a `pattern`, another `format`, `exclusiveMinimum`,
+  `exclusiveMaximum` or `multipleOf`, a minimum length the text does not
+  reach, an integer range with no whole number, an object or array) is left
+  empty.
+- The scratch values start empty, and a view usually puts each row in a
+  section for its field (Generate does, so empty fields show no row). Such a
+  view renders to nothing, which looks like a broken preview. So when the
+  Detail view renders without error but shows nothing a reader would see (no
+  text and no image, `rendersBlank`), its box says so in place of the empty
+  output: "The Detail view shows nothing for these values. Enter values in
+  the form above, or use Fill in sample values." The note about the
+  description still shows above it when it applies.
 
 ### 7.5 Fields the editor does not author
 
@@ -1065,6 +1097,19 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   not offer; positions in degrees and decimal minutes, rounding 60′ up; the
   sample waypoint and the ActiveCaptain marina's detail and summary views
   render through the package.
+- Save state: editing either view box on a saved template makes the editor
+  dirty and Save enabled, an untouched box does not; `saveBlocker` gives a
+  reason whenever Save is disabled (errors first, counted; no changes;
+  saving), none for a never-saved template without errors or on the JSON
+  tab.
+- Sample values: each kind gets a value its schema accepts (first choice or
+  `const`, Yes, 1 inside min/max and rounded up for an integer, fixed
+  date-time and format examples, "Sample <title>" within `maxLength`); a
+  `pattern`, an unknown or inherited `format` name, an exclusive limit or
+  `multipleOf`, an unreachable `minLength`, an integer range with no whole
+  number, an object or array get none; entered values, a No included, are kept. A generated view
+  and the ActiveCaptain marina's own view render blank with no values, which
+  `rendersBlank` reports, and not blank with sample values.
 - Plain text: block, row and cell boundaries become spaces, inline runs
   join, raw HTML is dropped and an image gives its alt text; the real GFM
   parser reduces a table and escapes to one line.

@@ -7,11 +7,11 @@ import { isBuiltinOverride } from '../../../src/shared/builtins'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { validateTemplate } from '../../../src/shared/validate'
-import { viewProblems } from '../../../src/shared/views'
+import { viewProblems, VIEW_NAMES } from '../../../src/shared/views'
 import { ApiError, saveTemplate } from '../api'
 import { applyFields, FieldModel, FieldRow, fieldProblems, fieldsFromTemplate } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
-import { isDirty } from '../lib/editorState'
+import { isDirty, saveBlocker } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
@@ -284,7 +284,18 @@ export function Editor(props: EditorProps) {
     }
   }
 
-  const canSave = !props.readOnly && !busy && (tab === 'json' || problems.errors.length === 0) && (dirty || !saved)
+  const errorCount = problems.errors.length
+  const blocker = saveBlocker({ tab, busy, saved, dirty, errorCount })
+  const canSave = !props.readOnly && blocker === null
+
+  // The first error may be far from where the user is typing: the list above
+  // the panes, or under a view box.
+  const showFirstProblem = () => {
+    const viewBox = problems.listedErrors.length === 0 && VIEW_NAMES.find((n) => (problems.byView[n]?.errors.length ?? 0) > 0)
+    const target = document.getElementById(viewBox ? `view-${viewBox}` : 'editor-problems')
+    target?.scrollIntoView({ block: viewBox ? 'center' : 'start' })
+    target?.focus({ preventScroll: true })
+  }
 
   return (
     <div className="editor">
@@ -301,9 +312,22 @@ export function Editor(props: EditorProps) {
         {!props.readOnly && (
           <>
             <button type="button" onClick={close}>Cancel</button>
-            <button type="button" className="primary" disabled={!canSave} onClick={() => void save()}>
+            {tab === 'form' && errorCount > 0 && (
+              <button type="button" className="link error" onClick={showFirstProblem} title="Show the first problem">
+                ⚠ {errorCount === 1 ? '1 problem' : `${errorCount} problems`}
+              </button>
+            )}
+            <button
+              type="button"
+              className="primary"
+              disabled={!canSave}
+              title={blocker ?? undefined}
+              aria-describedby={blocker && !busy ? 'save-blocker' : undefined}
+              onClick={() => void save()}
+            >
               {busy ? 'Saving…' : 'Save'}
             </button>
+            {blocker && !busy && <span id="save-blocker" className="visually-hidden">{blocker}</span>}
           </>
         )}
       </header>
@@ -329,7 +353,7 @@ export function Editor(props: EditorProps) {
       ) : (
         <>
           {(problems.listedErrors.length > 0 || problems.listedWarnings.length > 0) && (
-            <div className="problems" aria-live="polite">
+            <div className="problems" id="editor-problems" tabIndex={-1} aria-live="polite">
               {problems.listedErrors.length > 0 && (
                 <ul className="error">{problems.listedErrors.map((e) => <li key={e}>{e}</li>)}</ul>
               )}
