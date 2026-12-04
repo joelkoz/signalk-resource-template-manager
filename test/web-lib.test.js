@@ -7,7 +7,7 @@ const { makeConverter, displayNumber, formatForDisplay, convertsUnits } = requir
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
-const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, withKind, labelPatch } = require(L + 'fields.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
 const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
@@ -333,6 +333,14 @@ test('fields: a saved key is locked until unlocked; unlocking warns, relocking r
   assert.equal(unlockedKeyWarning(newRow('X', [])), null)
 })
 
+test('fields: Required is locked off on a built-in override, but a required row can be unchecked', () => {
+  const row = newRow('X', [])
+  assert.equal(requiredEditable(row, false), true)
+  assert.equal(requiredEditable({ ...row, required: true }, false), true)
+  assert.equal(requiredEditable(row, true), false)
+  assert.equal(requiredEditable({ ...row, required: true }, true), true)
+})
+
 test('fields: empty model on a template without properties stays without them', () => {
   const t = { resourceType: 'waypoints', id: 'custom:x', name: 'X', schema: { type: 'object' } }
   assert.deepEqual(applyFields(t, fieldsFromTemplate(t)), t)
@@ -443,6 +451,16 @@ test('import: strips $source/timestamp and classifies', () => {
   assert.equal('timestamp' in items[0].template, false)
   assert.equal(items[0].key, 'waypoints:custom:new')
   assert.ok(items[3].errors.length > 0)
+})
+
+test('import: a built-in override with required is invalid', () => {
+  const override = { ...imp('waypoint'), schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] } }
+  const [item] = classifyImport([override], new Set(), new Set())
+  assert.equal(item.status, 'invalid')
+  assert.match(item.errors.join(' '), /built-in waypoint type/)
+  // without required it imports
+  const { required, ...schema } = override.schema
+  assert.equal(classifyImport([{ ...override, schema }], new Set(), new Set())[0].status, 'new')
 })
 
 test('export: listing shape without metadata', () => {

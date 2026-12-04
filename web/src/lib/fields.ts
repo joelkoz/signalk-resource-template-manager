@@ -308,6 +308,15 @@ export function keyLocked(row: FieldRow): boolean {
   return row.saved && !row.keyUnlocked
 }
 
+/**
+ * Whether the row's Required checkbox can be changed. An override of a
+ * built-in waypoint type cannot mark fields required (REQUIREMENTS §4.2),
+ * but a row that is somehow required can still be unchecked.
+ */
+export function requiredEditable(row: FieldRow, builtinOverride: boolean): boolean {
+  return !builtinOverride || row.required
+}
+
 /** The data-loss warning for a renamed saved key, or null. */
 export function renameWarning(row: FieldRow): string | null {
   const old = renamedFrom(row)

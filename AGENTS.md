@@ -26,7 +26,8 @@ it as an example.
 
 ```text
 src/            server plugin (TypeScript → plugin/, CommonJS)
-  shared/       the template contract: types, key split, validation, glob, units.
+  shared/       the template contract: types, key split, validation, glob, units,
+                built-in waypoint ids.
                 Imported by the server AND the web app — the one place a
                 contract rule lives.
 web/            React + Vite web app (→ public/)
@@ -86,6 +87,13 @@ build, and restart that server.
   unknown schema keywords, nested/array/`readOnly` properties and icon patterns
   round-trip verbatim (#3407 §1.9). Any change to the schema ↔ form mapping
   needs a round-trip test.
+- **An override of a built-in waypoint type never has required fields.**
+  `src/shared/builtins.ts` holds Freeboard-SK's built-in ids. The validator
+  rejects `required` on such a template (import included), the store drops
+  it on load (the file keeps it until the next save), and the editor
+  disables Required (`requiredEditable` in `web/src/lib/fields.ts`). The match
+  ignores case on purpose (REQUIREMENTS §4.2). Keep the id list in step with
+  Freeboard-SK's `BUILTIN_WAYPOINT_TEMPLATES`.
 - **Ids are immutable once saved.** Waypoints store the id in `type`;
   renaming it orphans them. "New → Start from" is how a user gets a new id.
 - **Saved property names may be renamed, but never silently.** Waypoints
