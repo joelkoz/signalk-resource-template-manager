@@ -1,5 +1,6 @@
 // List view (REQUIREMENTS §7.2): this plugin's own templates only.
 
+import { validateTemplate } from '../../../src/shared/validate'
 import { StoredTemplate } from '../api'
 import { IconImage } from './IconImage'
 
@@ -37,6 +38,9 @@ export function TemplateList(p: Props) {
         <ul className="cards">
           {p.templates.map(([key, t]) => {
             const count = Object.keys(t.schema?.properties ?? {}).length
+            // A stored template that breaks a rule added since it was saved
+            // (§6.1): listed and editable, but Save stays blocked until fixed.
+            const invalid = validateTemplate(key, t).errors.length > 0
             return (
               <li key={key} className="card">
                 <IconImage iconRef={typeof t.icon === 'string' ? t.icon : ''} size={40} />
@@ -44,6 +48,11 @@ export function TemplateList(p: Props) {
                   <strong>{t.name}</strong>
                   <code>{t.id}</code>
                   <span className="muted">{count} propert{count === 1 ? 'y' : 'ies'}</span>
+                  {invalid && (
+                    <span className="badge invalid" title="Open it to see what to fix; it cannot be saved until then">
+                      Needs fixing
+                    </span>
+                  )}
                 </div>
                 <div className="card-actions">
                   <button type="button" onClick={() => p.onOpen(key)}>Edit</button>

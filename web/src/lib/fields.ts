@@ -6,7 +6,8 @@
 
 import { PropertySchema, Template } from '../../../src/shared/types'
 import { CATEGORY_KEYWORD } from '../../../src/shared/units'
-import { keyForLabel, uniqueKey } from './fieldKey'
+import { isPropertyName } from '../../../src/shared/validate'
+import { keyForLabel, NAME_RULE_HINT, newKeyError, uniqueKey } from './fieldKey'
 
 export type Kind = 'text' | 'choice' | 'number' | 'integer' | 'boolean' | 'datetime' | 'locked'
 
@@ -340,6 +341,16 @@ function rebuildList(original: unknown, next: string[]): string[] | undefined {
  */
 export function keyIsNew(row: FieldRow): boolean {
   return !row.saved || row.key !== row.savedKey
+}
+
+/**
+ * Why a row's property name cannot be saved, or null. A typed name (new, or
+ * a saved one renamed) gets every key check; a saved name kept as it is was
+ * valid when stored, so only the name rule (#3407 §1.8) can fail it now.
+ */
+export function rowKeyError(row: FieldRow, otherKeys: ReadonlySet<string>, resourceType: string): string | null {
+  if (keyIsNew(row)) return newKeyError(row.key, otherKeys, resourceType)
+  return isPropertyName(row.key) ? null : `${NAME_RULE_HINT}. Rename or delete this field to save the template.`
 }
 
 /** The saved key a saved row has been renamed from, or null. */

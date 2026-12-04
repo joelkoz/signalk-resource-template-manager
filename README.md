@@ -23,6 +23,10 @@ does that as usual.
   A template that replaces one of Freeboard-SK's built-in waypoint types
   (for example `waypoint` or `pob`) can't make fields required: waypoints of
   that type already exist without them.
+- Field names use letters, digits, `_`, `:` and `-` (for example `vhfChannel`
+  or `seamark:harbour:category`). A template saved with any other name is
+  marked **Needs fixing** and can't be saved until that field is renamed or
+  deleted; nothing is lost in the meantime.
 - Limits are shown in your own units (Signal K Unit Preferences).
 - Pick a default icon and the icons a waypoint of this kind may use, from the
   standard chart icons or your own symbols.

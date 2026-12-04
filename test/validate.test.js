@@ -88,6 +88,27 @@ test('error 7: coordinatesMeta is reserved for routes only', () => {
   assert.deepEqual(check((t) => (t.schema.properties.coordinatesMeta = { type: 'array' })).errors, [])
 })
 
+test('error 14: a declared property name outside the name rule (#3407 §1.8)', () => {
+  const declare = (name) => check((t) => (t.schema.properties[name] = { type: 'string' }))
+  for (const name of ['pump.out', 'a|b', 'reviews@ac', 'a b', 'a\tb', '{x}', 'x}', '1a', ':a', '-a', '', 'café', 'ünits']) {
+    const { errors } = declare(name)
+    assert.equal(errors.length, 1, name)
+    assert.match(errors[0], /is not allowed: use ASCII letters, digits/, name)
+    assert.ok(errors[0].includes(JSON.stringify(name)), name)
+  }
+  // the spec's own examples, GPX, OpenSeaMap and simplestyle-spec names pass
+  for (const name of ['seamark:harbour:category', 'ac:reviewScore', 'marker-color', '_private', 'a1', 'A', 'x_y-z:9']) {
+    assert.deepEqual(declare(name).errors, [], name)
+  }
+  // a bad name is reported once, not also as reserved or root metadata
+  assert.equal(declare('sk.Icon').errors.length, 1)
+  // undeclared keys are not the validator's business: required and summary only warn
+  const undeclared = check((t) => { t.summary = ['pump.out']; t.schema.required = ['pump.out'] })
+  assert.deepEqual(undeclared.errors, [])
+  // nested definitions are not declared template fields
+  assert.deepEqual(check((t) => (t.schema.properties.berths = { type: 'object', properties: { 'max.loa': { type: 'number' } } })).errors, [])
+})
+
 test('error 8: additionalProperties absent or true only', () => {
   assert.deepEqual(check((t) => (t.schema.additionalProperties = true)).errors, [])
   assert.ok(check((t) => (t.schema.additionalProperties = false)).errors.length > 0)

@@ -6,10 +6,9 @@ import { ReactNode, useEffect, useMemo, useState } from 'react'
 import { isBuiltinOverride } from '../../../src/shared/builtins'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
-import { validateTemplate } from '../../../src/shared/validate'
+import { isPropertyName, validateTemplate } from '../../../src/shared/validate'
 import { ApiError, saveTemplate } from '../api'
-import { newKeyError } from '../lib/fieldKey'
-import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, keyIsNew, renameWarning, rowError } from '../lib/fields'
+import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, renameWarning, rowError, rowKeyError } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
 import { isDirty } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
@@ -135,10 +134,12 @@ export function Editor(props: EditorProps) {
     const keys = new Set<string>()
     for (const row of state.fields.rows) {
       const others = new Set(state.fields.rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
-      const e = (keyIsNew(row) && newKeyError(row.key, others, state.base.resourceType)) || (row.kind !== 'locked' && rowError(row))
+      // The validator already lists a name outside the name rule; the row shows it inline.
+      const nameOk = isPropertyName(row.key)
+      const e = (nameOk && rowKeyError(row, others, state.base.resourceType)) || (row.kind !== 'locked' && rowError(row))
       if (e) errors.push(`${row.title || row.key}: ${e}`)
       const loss = renameWarning(row)
-      if (!e && loss) warnings.push(`${row.title || row.key}: ${loss}`)
+      if (!e && nameOk && loss) warnings.push(`${row.title || row.key}: ${loss}`)
       if (keys.has(row.key)) errors.push(`Two fields use the key ${row.key}`)
       keys.add(row.key)
     }

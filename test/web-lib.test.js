@@ -7,7 +7,7 @@ const { makeConverter, displayNumber, formatForDisplay, convertsUnits } = requir
 const { slugify } = require(L + 'slug.js')
 const T = require(L + 'templateId.js')
 const { keyForLabel, uniqueKey, newKeyError, keyWarning } = require(L + 'fieldKey.js')
-const { fieldsFromTemplate, applyFields, newRow, rowError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
+const { fieldsFromTemplate, applyFields, newRow, rowError, rowKeyError, keyIsNew, renamedFrom, renameWarning, keyLocked, unlockedKeyWarning, relockKey, requiredEditable, withKind, labelPatch, isDateTimeProperty } = require(L + 'fields.js')
 const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
 const { copyTemplate, customCopyName, localIdOf, copyDefaults, untouchedByUser, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
@@ -150,9 +150,14 @@ test('fieldKey: collisions and checks', () => {
   assert.equal(uniqueKey('depth', new Set(['depth', 'depth2'])), 'depth3')
   assert.equal(newKeyError('depth', new Set(), 'waypoints'), null)
   assert.notEqual(newKeyError('depth', new Set(['depth']), 'waypoints'), null)
-  for (const bad of ['', '1a', 'a b', 'a-b', 'a:b', 'skIcon', 'readOnly']) {
+  for (const bad of ['', '1a', 'a b', 'a.b', 'a|b', '-a', ':a', 'skIcon', 'readOnly']) {
     assert.notEqual(newKeyError(bad, new Set(), 'waypoints'), null, bad)
   }
+  // a typed key follows the spec's name rule (#3407 §1.8), the same as the validator
+  for (const ok of ['seamark:harbour:category', 'marker-color', '_x', 'a1']) {
+    assert.equal(newKeyError(ok, new Set(), 'waypoints'), null, ok)
+  }
+  assert.match(newKeyError('a.b', new Set(), 'waypoints'), /^Use ASCII letters, digits/)
   assert.notEqual(newKeyError('coordinatesMeta', new Set(), 'routes'), null)
   assert.equal(keyWarning('name') !== null && keyWarning('type') !== null, true)
   assert.equal(keyWarning('depth'), null)
@@ -410,6 +415,23 @@ test('fields: saved rows start collapsed, new rows expanded; expanded is never s
   assert.deepEqual(applyFields(t, m), t)
 })
 
+test('rowKeyError: a saved name outside the name rule blocks save until renamed or deleted', () => {
+  const t = { ...sample(), schema: { type: 'object', properties: { 'pump.out': { type: 'boolean', title: 'Pump-out' }, notes: { type: 'string' } } } }
+  const m = fieldsFromTemplate(t)
+  const [bad, good] = m.rows
+  const others = (row) => new Set(m.rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
+  assert.equal(keyIsNew(bad), false)
+  assert.match(rowKeyError(bad, others(bad), 'waypoints'), /^Use ASCII letters.*Rename or delete this field/)
+  // an unchanged valid saved name passes, even one a new field could not take
+  assert.equal(rowKeyError(good, others(good), 'waypoints'), null)
+  assert.equal(rowKeyError({ ...good, key: 'notes' }, new Set(['notes']), 'waypoints'), null)
+  // renaming it makes it a typed key: every check applies
+  assert.equal(rowKeyError({ ...bad, key: 'pumpOut' }, others(bad), 'waypoints'), null)
+  assert.match(rowKeyError({ ...bad, key: 'notes' }, others(bad), 'waypoints'), /already uses/)
+  // the stored template is unchanged by reading it
+  assert.deepEqual(applyFields(t, m), t)
+})
+
 test('fields: a saved key may be renamed, with a data-loss warning', () => {
   const t = sample()
   const m = fieldsFromTemplate(t)
@@ -577,6 +599,15 @@ test('import: a built-in override with required is invalid', () => {
   // without required it imports
   const { required, ...schema } = override.schema
   assert.equal(classifyImport([{ ...override, schema }], new Set(), new Set())[0].status, 'new')
+})
+
+test('import: a declared property name outside the name rule is invalid', () => {
+  const t = { ...imp('custom:pump'), schema: { type: 'object', properties: { 'pump.out': { type: 'boolean' } } } }
+  const [item] = classifyImport([t], new Set(), new Set())
+  assert.equal(item.status, 'invalid')
+  assert.match(item.errors.join(' '), /"pump\.out" is not allowed/)
+  const ok = { ...t, schema: { type: 'object', properties: { 'seamark:pump-out': { type: 'boolean' } } } }
+  assert.equal(classifyImport([ok], new Set(), new Set())[0].status, 'new')
 })
 
 test('export: listing shape without metadata', () => {

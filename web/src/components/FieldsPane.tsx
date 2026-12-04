@@ -4,13 +4,13 @@ import { DragEvent, useRef, useState } from 'react'
 import { categoryLabel, categoryStatus, QuantityCategory } from '../../../src/shared/units'
 import { BUILTIN_REQUIRED_MESSAGE } from '../../../src/shared/builtins'
 import { useServerData } from '../context'
-import { keyWarning, newKeyError } from '../lib/fieldKey'
+import { keyWarning } from '../lib/fieldKey'
 import {
   FieldModel,
   FieldRow,
   Kind,
   KIND_LABELS,
-  keyIsNew,
+  rowKeyError,
   keyLocked,
   labelPatch,
   newRow,
@@ -46,7 +46,7 @@ interface Props {
 
 function hasError(row: FieldRow, rows: FieldRow[], resourceType: string): boolean {
   const others = new Set(rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
-  return Boolean((keyIsNew(row) && newKeyError(row.key, others, resourceType)) || (row.kind !== 'locked' && rowError(row)))
+  return Boolean(rowKeyError(row, others, resourceType) || (row.kind !== 'locked' && rowError(row)))
 }
 
 function categoryText(value: string | undefined, categories: QuantityCategory[]): string {
@@ -287,7 +287,7 @@ function RowEditor({ row, autoFocus, requiredLocked, onReplace, rows, resourceTy
   const { categories, activeUnits } = useServerData()
   const id = (s: string) => `${row.uid}-${s}`
   const otherKeys = new Set(rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
-  const keyErr = keyIsNew(row) ? newKeyError(row.key, otherKeys, resourceType) : null
+  const keyErr = rowKeyError(row, otherKeys, resourceType)
   const keyWarn = keyWarning(row.key)
   const lossWarn = unlockedKeyWarning(row)
   const locked = keyLocked(row)
@@ -303,6 +303,7 @@ function RowEditor({ row, autoFocus, requiredLocked, onReplace, rows, resourceTy
           <code>{row.key}</code> — <span className="muted">edit in JSON</span>
         </p>
         <p className="hint">This field uses settings the form cannot edit. It is kept exactly as it is.</p>
+        {keyErr && <p className="error">{keyErr}</p>}
       </div>
     )
   }

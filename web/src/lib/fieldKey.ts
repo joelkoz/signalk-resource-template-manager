@@ -1,8 +1,9 @@
 // Field keys for new fields: camelCase of the label's ASCII letters and digits.
 
-import { isReservedName } from '../../../src/shared/validate'
+import { isPropertyName, isReservedName, PROPERTY_NAME_RULE } from '../../../src/shared/validate'
 
-const NEW_KEY = /^[A-Za-z][A-Za-z0-9_]*$/
+/** The name rule as an inline hint: "Use ASCII letters, …". */
+export const NAME_RULE_HINT = PROPERTY_NAME_RULE.charAt(0).toUpperCase() + PROPERTY_NAME_RULE.slice(1)
 const ROOT_METADATA = new Set(['name', 'description', 'type'])
 
 export function keyForLabel(label: string): string {
@@ -34,9 +35,7 @@ export function newKeyError(
   taken: ReadonlySet<string>,
   resourceType: string
 ): string | null {
-  if (!NEW_KEY.test(key)) {
-    return 'Use letters, digits and "_", starting with a letter'
-  }
+  if (!isPropertyName(key)) return NAME_RULE_HINT
   if (isReservedName(key, resourceType)) return `"${key}" is reserved`
   if (taken.has(key)) return `Another field already uses "${key}"`
   return null
