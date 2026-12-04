@@ -8,8 +8,7 @@ import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { validateTemplate } from '../../../src/shared/validate'
 import { ApiError, saveTemplate } from '../api'
-import { newKeyError } from '../lib/fieldKey'
-import { applyFields, FieldModel, FieldRow, fieldsFromTemplate, keyIsNew, renameWarning, rowError } from '../lib/fields'
+import { applyFields, FieldModel, FieldRow, fieldProblems, fieldsFromTemplate } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
 import { isDirty } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
@@ -131,18 +130,9 @@ export function Editor(props: EditorProps) {
     const v = validateTemplate(key, working)
     errors.push(...v.errors)
     errors.push(...iconErrors(state.icons))
-    const warnings: string[] = []
-    const keys = new Set<string>()
-    for (const row of state.fields.rows) {
-      const others = new Set(state.fields.rows.filter((r) => r.uid !== row.uid).map((r) => r.key))
-      const e = (keyIsNew(row) && newKeyError(row.key, others, state.base.resourceType)) || (row.kind !== 'locked' && rowError(row))
-      if (e) errors.push(`${row.title || row.key}: ${e}`)
-      const loss = renameWarning(row)
-      if (!e && loss) warnings.push(`${row.title || row.key}: ${loss}`)
-      if (keys.has(row.key)) errors.push(`Two fields use the key ${row.key}`)
-      keys.add(row.key)
-    }
-    return { errors, warnings: [...v.warnings, ...warnings] }
+    const rows = fieldProblems(state.fields.rows, state.base.resourceType)
+    errors.push(...rows.errors)
+    return { errors, warnings: [...v.warnings, ...rows.warnings] }
   }, [working, state, saved, key, id, props.existingKeys])
 
   const askUsage = (title: string, body: ReactNode, confirmLabel: string, go: () => void) => {
@@ -177,8 +167,14 @@ export function Editor(props: EditorProps) {
     )
   }
 
-  /** Parses the JSON tab into the form state; returns false if it cannot. */
-  const applyJson = (): Template | null => {
+  /**
+   * Parses the JSON tab into the form state; returns null if it cannot.
+   * Saving needs a valid template. Switching to the form needs only one the
+   * form can hold: it lists the validator's errors itself and keeps Save
+   * disabled, so a stored template that breaks a rule can still reach the
+   * form's rename and delete controls (REQUIREMENTS §7.8).
+   */
+  const applyJson = (purpose: 'save' | 'form'): Template | null => {
     let parsed: unknown
     try {
       parsed = JSON.parse(jsonText)
@@ -200,7 +196,7 @@ export function Editor(props: EditorProps) {
       errors.push('id is locked; use New → Start from')
     }
     const tKey = typeof t.resourceType === 'string' && typeof t.id === 'string' ? joinKey(t.resourceType, t.id) : ''
-    errors.push(...validateTemplate(saved ? key : tKey, t).errors)
+    if (purpose === 'save') errors.push(...validateTemplate(saved ? key : tKey, t).errors)
     if (!saved) {
       const idProblem = typeof t.id === 'string' ? draftError(draftFromId(t.id, String(t.name ?? ''))) : null
       if (idProblem) errors.push(`id: ${idProblem}`)
@@ -233,7 +229,7 @@ export function Editor(props: EditorProps) {
       setJsonText(pretty(working))
       setJsonErrors([])
       setTab('json')
-    } else if (props.readOnly || applyJson()) {
+    } else if (props.readOnly || applyJson('form')) {
       setTab('form')
     }
   }
@@ -241,7 +237,7 @@ export function Editor(props: EditorProps) {
   const save = async () => {
     let toSave = working
     if (tab === 'json') {
-      const t = applyJson()
+      const t = applyJson('save')
       if (!t) return
       toSave = t
     } else if (problems.errors.length > 0) {

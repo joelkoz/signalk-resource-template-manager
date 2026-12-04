@@ -8,7 +8,17 @@ import { ValidationResult } from './types'
 import { CATEGORY_KEYWORD, NON_QUANTITY_CATEGORIES } from './units'
 
 const RESERVED_PREFIX = /^sk[A-Z]/
+// #3407 §1.8: views give `.`, `|`, `@`, whitespace and braces a meaning, so a
+// declared name may not contain them.
+const PROPERTY_NAME = /^[A-Za-z_][A-Za-z0-9_:-]*$/
 const ROOT_METADATA = new Set(['name', 'description', 'type'])
+
+/** The name rule in words, to follow a colon in a message. */
+export const PROPERTY_NAME_RULE =
+  'use ASCII letters, digits, "_", ":" and "-", not starting with a digit, ":" or "-"'
+/** The name rule as a sentence, for an inline hint. */
+export const PROPERTY_NAME_HINT =
+  'Use ASCII letters, digits, "_", ":" and "-", not starting with a digit, ":" or "-"'
 
 type Json = Record<string, unknown>
 
@@ -22,6 +32,14 @@ function isStringArray(v: unknown): v is string[] {
 
 function isNonEmptyString(v: unknown): v is string {
   return typeof v === 'string' && v !== ''
+}
+
+/**
+ * Whether `name` may be declared in a template's schema (#3407 §1.8). Applies
+ * to declared names only: a resource's bag may still hold any other key.
+ */
+export function isPropertyName(name: string): boolean {
+  return PROPERTY_NAME.test(name)
 }
 
 export function isReservedName(name: string, resourceType: string): boolean {
@@ -73,7 +91,9 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
         propertyNames = Object.keys(schema.properties)
         const rt = typeof resourceType === 'string' ? resourceType : ''
         for (const p of propertyNames) {
-          if (isReservedName(p, rt)) {
+          if (!isPropertyName(p)) {
+            errors.push(`Field name ${JSON.stringify(p)} is not allowed: ${PROPERTY_NAME_RULE}`)
+          } else if (isReservedName(p, rt)) {
             errors.push(`Field name "${p}" is reserved`)
           } else if (ROOT_METADATA.has(p)) {
             warnings.push(

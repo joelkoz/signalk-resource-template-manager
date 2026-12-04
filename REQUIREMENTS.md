@@ -238,6 +238,14 @@ Errors (from #3407 §1.6 and §1.9):
 12. `includeDescription`, when present, is not a boolean.
 13. The template overrides a built-in waypoint type (§4.2) and its
     `schema.required` is not empty.
+14. A property name in `schema.properties` does not match
+    `^[A-Za-z_][A-Za-z0-9_:-]*$` (#3407 §1.8): ASCII letters, digits, `_`,
+    `:` and `-`, not starting with a digit, `:` or `-`. Views (#3407 §1.7)
+    give `.`, `|`, `@`, whitespace and braces a meaning. The message names the
+    property. A name that fails this rule is not also checked against error 7
+    or warning 1. The rule covers declared names only: the bag stays open, and
+    names in `required`, `summary` or a nested definition are not declared
+    fields (warnings 2 and 3 still apply to the first two).
 
 Warnings:
 
@@ -302,6 +310,12 @@ learn about template changes over the WebSocket without polling.
   `app.error` line naming the template and the fields. Loading never writes:
   the line repeats on every start until the template is next saved, which
   writes the file without `required`.
+- A stored template that fails §5 for another reason (for example a property
+  name stored before error 14 existed) is loaded and served unchanged, never
+  dropped or rewritten. An `app.error` line on each start names the template
+  and its errors and says it cannot be saved until fixed: the provider
+  rejects any write that still fails. The web app flags it (§7.2) and shows
+  what to fix (§7.4).
 - The plugin status line reports the template count.
 
 ### 6.2 Plugin lifecycle
@@ -361,6 +375,9 @@ server's session cookie.
 - One card per waypoint template **hosted by this plugin**: icon preview,
   name, id, property count ("6 properties"). Templates from other providers
   (a plugin that publishes its own, say) are not listed.
+- A card whose template fails §5 (stored before a rule existed, §6.1) shows a
+  **Needs fixing** badge. It opens in the editor like any other; the editor
+  lists the errors and Save stays disabled until they are fixed.
 - Actions: **New**, **Import**, **Export** (all of this plugin's templates);
   per card **Edit**, **Delete**, **Export**.
 - A banner names any of this plugin's stored templates that are malformed and
@@ -483,10 +500,15 @@ the kind), and last, on one line, **required** and **show in summary**:
   the label and is **locked**: a padlock button left of the input unlocks it
   for renaming. Clicking the padlock again locks it and restores the saved
   name. Saving locks every saved name again; the lock state is never stored. A typed key (on a new field, or a saved one the user renames) must
-  be unique within the template, match `^[A-Za-z][A-Za-z0-9_]*$`, and not be
-  reserved (§5 error 7); `name` / `description` / `type` give a warning. An
-  unchanged saved key that falls outside this grammar (for example
-  `seamark:harbour:category`, #3407 §1.8) is valid and kept as it is.
+  be unique within the template, follow the name rule (§5 error 14; for
+  example `seamark:harbour:category` and `marker-color` are allowed), and not
+  be reserved (§5 error 7); `name` / `description` / `type` give a warning.
+  The rule's message shows under the input. An unchanged saved key is checked
+  against the name rule only (`rowKeyError` in `web/src/lib/fields.ts`): one
+  stored before the rule existed shows the error on its row (on a row the form
+  cannot edit too) and blocks Save until the field is renamed, in the form or
+  the JSON tab, or deleted. The editor's error list shows the validator's
+  message for it once, not a second copy from the row.
 - Unlocking a saved property name shows, under the field: "Renaming
   “`<old>`” loses any data waypoints stored under it." Once the name differs,
   that becomes, under the field and in the editor's warning list: "Renamed
@@ -697,8 +719,14 @@ drop them); the user removes them in the JSON tab. The glob matcher in
 
 - Shows the template as pretty-printed JSON (without `$source` / `timestamp`).
 - Editable (only own templates are opened, §7.2).
-- Switching back to Form, or saving, parses and validates (§5). Parse errors
-  and validation errors keep the user on the JSON tab with the messages shown.
+- Saving parses and validates (§5); parse errors and validation errors keep
+  the user on the JSON tab with the messages shown. Switching back to Form
+  parses too, but is blocked only by what the form cannot hold: a parse
+  error, a value that is not a usable template, a changed `resourceType` or
+  locked id, or a bad new id. Other validation errors go with the user to
+  the form, which lists them and keeps Save disabled, so a stored template
+  that breaks a rule (§6.1) can be fixed with the form's rename and delete
+  controls.
 - `resourceType` and `id` cannot be changed here after the first save (an
   attempt is a validation error in the UI: "id is locked; use New → Start
   from").
@@ -728,7 +756,9 @@ drop them); the user removes them in the JSON tab. The glob matcher in
   validated. The import dialog lists each one with its status: new, replaces
   an own template, conflicts with another provider's template (skipped), or
   invalid (with errors). A built-in override that marks fields required is
-  invalid (error 13); import does not strip `required` for the user. The user confirms; replacements need an explicit
+  invalid (error 13); import does not strip `required` for the user. A
+  property name outside the name rule (error 14) is invalid too; import does
+  not rename it. The user confirms; replacements need an explicit
   per-item tick.
 - Import writes each accepted template with `PUT` and reports per-item
   success or failure.
@@ -766,10 +796,14 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   `waypoints` template with a built-in bare id in any case, never a
   namespaced id, another bare id or another resource type; stripping
   `required` keeps every other member and does not modify its input.
-- `validate`: one test per error 1–13 and warning 1–7 in §5; a valid template
+- `validate`: one test per error 1–14 and warning 1–7 in §5; a valid template
   produces no errors and no warnings; `additionalProperties: true` and absent
   both pass; `coordinatesMeta` is an error for routes only; `skipper`,
-  `skiff`, `sky` are not reserved; `skIcon`, `skType` are.
+  `skiff`, `sky` are not reserved; `skIcon`, `skType` are. Error 14 rejects
+  `.`, `|`, `@`, whitespace, braces, non-ASCII letters, an empty name and a
+  leading digit, `:` or `-`, naming the property once; it accepts
+  `seamark:harbour:category`, `ac:reviewScore`, `marker-color` and a leading
+  `_`; it ignores names in `required`, `summary` and nested definitions.
 - `glob`: `custom:poi_*`, `poi_*` ≡ `*:poi_*`, exact match, no regex
   metacharacter leaks.
 - `units`: the picker list keeps the server's core order and appends custom
@@ -800,6 +834,10 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - A stored built-in override with `required` loads without it, logs once
   (saying the next save removes it), and its file is unchanged; a namespaced template keeps its `required`.
   `setResource` of an override with `required` rejects.
+- A stored template with a property name outside the name rule (§5 error 14)
+  loads and is served unchanged, logs one line naming it and its error, and
+  its file is unchanged; a valid template logs nothing. `setResource` with
+  such a name rejects.
 - Provider methods reject cleanly while the plugin is stopped. After the
   server unregisters the plugin on stop, the next start registers the
   provider again and the templates are served (two restart cycles).
@@ -810,7 +848,17 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - `templateId`: namespace defaults to `custom`; the id follows the name until
   typed, then stays; a draft from an existing id (bare id → empty namespace);
   namespace and id errors.
-- `fieldKey`: label → key cases; collision handling within a template.
+- `fieldKey`: label → key cases; collision handling within a template; a
+  typed key follows the name rule (`.`, `|`, a leading `-` or `:` refused;
+  `seamark:harbour:category`, `marker-color`, a leading `_` allowed).
+- `rowKeyError`: an unchanged saved key outside the name rule is an error
+  until renamed or deleted; an unchanged valid saved key is never one;
+  a renamed key gets every typed-key check; reading the template does not
+  change it.
+- `fieldProblems`: combined with the validator's errors, a bad unchanged
+  saved name, a bad new name and a rename to a bad name each give exactly
+  one error; a reserved or taken typed key and duplicate keys are still
+  reported; a valid rename gives the data-loss warning.
 - Schema ↔ field-model mapping: each authored kind round-trips; a locked row
   (nested, `readOnly`, `format`, …) round-trips byte-for-byte; unmanaged
   keywords on an authored kind survive; property order survives; `required`
@@ -846,7 +894,8 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   empty or untouched name and id.
 - Import parser: the three accepted shapes; stripping `$source` /
   `timestamp`; classification new / replace / conflict / invalid; a built-in
-  override with `required` is invalid.
+  override with `required` is invalid; a property name outside the name rule
+  is invalid.
 - `requiredEditable`: Required is locked off on a built-in override and free
   otherwise; a required row on an override can still be unchecked.
 

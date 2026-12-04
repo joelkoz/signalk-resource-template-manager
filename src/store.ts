@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { withoutBuiltinRequired } from './shared/builtins'
 import { Template } from './shared/types'
+import { validateTemplate } from './shared/validate'
 
 export interface StoredTemplate {
   key: string
@@ -95,6 +96,13 @@ export class TemplateStore {
         onError(
           `${parsed.key}: ignoring required (${stripped.join(', ')}); fields of a built-in waypoint type are always optional. The next save of this template removes it from the file`
         )
+      }
+      // A template stored before a rule existed (a property name outside
+      // #3407 §1.8, say) is still served as it is: never drop data the editor
+      // did not write. Writes are validated, so it cannot be saved until fixed.
+      const { errors } = validateTemplate(parsed.key, template)
+      if (errors.length > 0) {
+        onError(`${parsed.key}: ${errors.join('; ')}. It is still served, but cannot be saved until fixed`)
       }
       this.entries.set(parsed.key, { ...parsed, template })
     }

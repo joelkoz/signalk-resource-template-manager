@@ -103,6 +103,27 @@ test('a stored built-in override with required is served without it, and the fil
   assert.equal(errors2.some((m) => m.includes('custom:w')), false)
 })
 
+test('a stored template that breaks a rule is served as it is, with a log line', () => {
+  const dir = tmpDir()
+  const key = 'waypoints:custom:pump'
+  // stored before the property-name rule existed (#3407 §1.8)
+  const template = tpl('custom:pump', { schema: { type: 'object', properties: { 'pump.out': { type: 'boolean' }, ok: { type: 'string' } } } })
+  new TemplateStore(dir).put(key, template)
+  const before = fs.readFileSync(path.join(dir, 'templates', fileNameFor(key)), 'utf8')
+  const errors = []
+  const s = new TemplateStore(dir, (m) => errors.push(m))
+  assert.deepEqual(s.get(key).template, template)
+  assert.equal(s.list().length, 1)
+  assert.equal(errors.length, 1)
+  assert.match(errors[0], /^waypoints:custom:pump: Field name "pump\.out" is not allowed: .*still served, but cannot be saved until fixed$/)
+  assert.equal(fs.readFileSync(path.join(dir, 'templates', fileNameFor(key)), 'utf8'), before)
+  // a valid template logs nothing
+  s.put('waypoints:custom:ok', tpl('custom:ok'))
+  const errors2 = []
+  new TemplateStore(dir, (m) => errors2.push(m))
+  assert.equal(errors2.some((m) => m.includes('custom:ok')), false)
+})
+
 test('corrupt and mismatched files are skipped and left on disk', () => {
   const dir = tmpDir()
   const s = new TemplateStore(dir)
