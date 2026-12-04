@@ -1,4 +1,4 @@
-# Resource Template Manager
+# Waypoint Template Manager
 
 Define your own kinds of waypoint — *Marina*, *Anchorage*, *Dive site*, *Fuel
 dock* — each with its own fields, and use them in any Signal K chartplotter
@@ -37,7 +37,7 @@ that supports resource templates: **Freeboard-SK 3.6 or later**.
 
 ## Using it
 
-After installing, open **Resource Template Manager** from the Signal K
+After installing, open **Waypoint Template Manager** from the Signal K
 **Webapps** page. You need to be logged in as a user who can write resources.
 
 ## Standards

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <title>Resource Template Manager</title>
+  <title>Waypoint Template Manager</title>
   <rect width="256" height="256" rx="48" fill="#1565c0"/>
   <!-- Centred as a group: the pin overhangs the form's lower-right corner. -->
   <g transform="translate(-11 -8)">

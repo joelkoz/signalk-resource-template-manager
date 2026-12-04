@@ -1,4 +1,4 @@
-# Requirements: Signal K Resource Template Manager
+# Requirements: Signal K Waypoint Template Manager
 
 This is the authoritative implementation spec and test plan for
 `signalk-resource-template-manager`. It is written for the agents and humans who

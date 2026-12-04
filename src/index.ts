@@ -22,7 +22,7 @@ module.exports = (app: App): Plugin => {
       : path.join(app.config?.configPath ?? '.', 'plugin-config-data', PLUGIN_ID)
 
   const getStore = (): TemplateStore => {
-    if (!store) throw new Error('Resource Template Manager is not running')
+    if (!store) throw new Error('Waypoint Template Manager is not running')
     return store
   }
 
@@ -54,7 +54,7 @@ module.exports = (app: App): Plugin => {
 
   return {
     id: PLUGIN_ID,
-    name: 'Resource Template Manager',
+    name: 'Waypoint Template Manager',
     description:
       'Stores Signal K resource templates (the `templates` resource type) and provides a web app to create and edit waypoint templates.',
     schema: () => ({ type: 'object', properties: {} }),

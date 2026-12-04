@@ -28,10 +28,10 @@
   ],
   "signalk-plugin-enabled-by-default": true,
   "signalk": {
-    "displayName": "Resource Template Manager",
+    "displayName": "Waypoint Template Manager",
     "appIcon": "assets/template-manager.svg",
     "appstore": {
-      "displayName": "Resource Template Manager",
+      "displayName": "Waypoint Template Manager",
       "categories": [
         "utilities",
         "chart-plotters"
