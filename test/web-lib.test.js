@@ -850,7 +850,7 @@ test('templates: includeDescription defaults to false and is written only when c
   assert.equal('includeDescription' in withIncludeDescription(on, false), false)
 })
 
-// ---- views (REQUIREMENTS §7.6) --------------------------------------------
+// ---- views (REQUIREMENTS §7.4 Views, §9.3) --------------------------------
 const V = require(L + 'views.js')
 const tv = require('signalk-template-views')
 const AC = require('./fixtures/activecaptain-templates.json')
@@ -903,6 +903,13 @@ test('views: a changed box sets only text; an emptied one removes its view; othe
   assert.equal(t.views.detail.text, 'D', 'the input is not changed')
   // `format` is never added.
   assert.deepEqual(V.applyViews(viewTemplate(), { detail: 'x', summary: '' }).views, { detail: { text: 'x' } })
+  // A box changed to whitespace only removes its view: a blank summary view
+  // would stop clients falling back to the summary fields.
+  assert.deepEqual(V.applyViews(t, { detail: 'D', summary: ' \n ' }).views, { detail: t.views.detail, map: { text: 'M' } })
+  assert.ok(!('views' in V.applyViews(viewTemplate(), { detail: '\n', summary: ' ' })))
+  // A stored whitespace view, untouched, is kept.
+  const blank = viewTemplate({ summary: { text: ' ' } })
+  assert.equal(V.applyViews(blank, V.viewsFromTemplate(blank)), blank)
   // The last view emptied removes `views`.
   assert.ok(!('views' in V.applyViews(viewTemplate({ detail: { text: 'D' } }), { detail: '', summary: '' })))
   // A `views` that is not an object is replaced once a box changes.
@@ -925,9 +932,12 @@ test('views: tags, comparisons and insertion', () => {
   assert.equal(V.variableTag('depth'), '{{depth}}')
   assert.equal(V.variableTag('depth', 'ft'), '{{depth|ft}}')
   assert.deepEqual(V.sectionTags('kind|eq:full'), ['{{#kind|eq:full}}', '{{/kind|eq:full}}'])
-  assert.equal(V.comparisonRef('kind', '  full '), 'kind|eq:full')
-  for (const bad of ['', '  ', 'a}b', '{x', 'a\nb']) assert.equal(V.comparisonRef('kind', bad), null)
-  assert.ok(V.MEMBER_CHOICES.every((m) => tv.validateViewText(m.tag).warnings.length === 0))
+  assert.equal(V.comparisonRef('kind', 'full'), 'kind|eq:full')
+  assert.equal(V.comparisonRef('kind', 'a, b|c:d'), 'kind|eq:a, b|c:d')
+  // A value a tag cannot test exactly: spaces around it are trimmed by §1.7.
+  for (const bad of ['', '  ', ' full', 'full ', 'a}b', '{x', 'a\nb']) assert.equal(V.comparisonRef('kind', bad), null)
+  assert.deepEqual(V.MEMBER_CHOICES.map((m) => m.tag), tv.MEMBERS.map((m) => (m === '@description' ? `{{{${m}}}}` : `{{${m}}}`)))
+  assert.ok(V.MEMBER_CHOICES.every((m) => tv.validateViewText(m.tag).warnings.length === 0 && m.label !== m.tag))
   assert.deepEqual(V.insertAt('abcd', 1, 3, 'X'), { text: 'aXd', selectionStart: 2, selectionEnd: 2 })
   assert.deepEqual(V.insertAt('abcd', 1, 3, '<', '>'), { text: 'a<bc>d', selectionStart: 2, selectionEnd: 4 })
   assert.deepEqual(V.insertAt('ab', 2, 2, '<', '>'), { text: 'ab<>', selectionStart: 3, selectionEnd: 3 })
@@ -1043,4 +1053,53 @@ test('import: views round-trip verbatim; invalid views make a template invalid',
   const [item] = classifyImport([bad], new Set(), new Set())
   assert.equal(item.status, 'invalid')
   assert.match(item.errors.join(' '), /^Summary view: /)
+})
+
+test('views: detail and summary problems show under their box; the rest stay listed; all still count', () => {
+  const issues = {
+    errors: [{ view: 'detail', message: 'bad' }, { view: 'map', message: 'odd' }, { message: 'views must be an object' }],
+    warnings: [{ view: 'summary', message: 'hmm' }]
+  }
+  const errors = ['Detail view: bad', 'View "map": odd', 'views must be an object', 'id is bad']
+  const warnings = ['Summary view: hmm', 'Field "type" shadows']
+  const split = V.splitViewProblems(errors, warnings, issues)
+  assert.deepEqual(split.byView, {
+    detail: { errors: [{ view: 'detail', message: 'bad' }], warnings: [] },
+    summary: { errors: [], warnings: [{ view: 'summary', message: 'hmm' }] }
+  })
+  assert.deepEqual(split.listedErrors, ['View "map": odd', 'views must be an object', 'id is bad'])
+  assert.deepEqual(split.listedWarnings, ['Field "type" shadows'])
+  assert.deepEqual(errors.length, 4, 'the inputs are not changed')
+})
+
+test('views: render failures and the unit list start in words and the preferred unit', () => {
+  assert.equal(V.renderFailureText('invalid'), 'its text is not valid')
+  assert.equal(V.renderFailureText('invalid', 'Unclosed tag at 3'), 'its text is not valid: Unclosed tag at 3')
+  assert.equal(V.renderFailureText('unsupported-format'), 'its format is not text/markdown')
+  const units = V.unitConversions('m', UNITS.definitions)
+  assert.equal(V.preferredUnit(units, 'depth', { categories: { depth: { targetUnit: 'ft' } } }), 'ft')
+  assert.equal(V.preferredUnit(units, 'depth', { categories: { depth: { targetUnit: 'furlong' } } }), 'm')
+  assert.equal(V.preferredUnit(units, 'depth', undefined), 'm')
+  assert.equal(V.preferredUnit([], 'depth', undefined), undefined)
+})
+
+test('views: the Preview shows rendered views safely', () => {
+  const { createElement } = require('react')
+  const { renderToStaticMarkup } = require('react-dom/server')
+  const Markdown = require('react-markdown').default
+  const { VIEW_MARKDOWN_OPTIONS, markdownLine } = require(L + 'markdown.js')
+  const html = (md) => renderToStaticMarkup(createElement(Markdown, VIEW_MARKDOWN_OPTIONS, md))
+  const out = html(
+    'Hi <b>bold</b> <img src=x onerror="alert(1)"> [a](javascript:alert(1)) [b](JAVASCRIPT:x) [c]( vbscript:x) ' +
+      '[d](data:text/html,x) [e](&#106;avascript:x) [f][r] ![i](javascript:x) [ok](https://example.com)\n\n' +
+      '[r]: javascript:x\n\n<script>alert(2)</script>\n\n| a | b |\n|---|---|\n| 1 | 2 |'
+  )
+  assert.doesNotMatch(out, /javascript|vbscript|data:|<script|<b>|onerror|<img/i)
+  assert.match(out, /<a href="https:\/\/example.com" target="_blank" rel="noopener noreferrer">ok<\/a>/)
+  assert.match(out, /<span>a<\/span>/, 'a link with its URL removed is plain text')
+  assert.match(out, /<span>i<\/span>/, 'an image with its URL removed is its alt text')
+  assert.match(out, /<table>/)
+  // One line of plain text, from the real parser.
+  assert.equal(markdownLine('**3 m** · <b>x</b> [site](https://e.com)\n\n| a | b |\n|---|---|\n| 1 | 2 |'), '3 m · x site a b 1 2')
+  assert.equal(markdownLine('Fuel\\_dock \\| 2'), 'Fuel_dock | 2')
 })

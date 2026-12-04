@@ -278,9 +278,10 @@ test('warning 8: a view names an undeclared field or an unknown member', () => {
 })
 
 test('viewProblems says which view each issue is in', () => {
-  const t = { ...valid(), views: { detail: { text: '{{x}}' }, 'a.text': { text: 1 } } }
+  const t = { ...valid(), views: { detail: { text: '{{x}}' }, 'a.text': { text: 1 }, 'detail.text': 'x', 'b.format': 3 } }
   const p = viewProblems(t)
-  assert.deepEqual(p.errors.map((e) => e.view), ['a.text'])
+  assert.deepEqual(p.errors.map((e) => e.view), ['a.text', 'detail.text', 'b.format'])
+  assert.equal(viewIssueText(p.errors[1]), 'View "detail.text": must be an object')
   assert.deepEqual(p.warnings.map((e) => e.view), ['detail'])
   assert.equal(viewIssueText(p.errors[0]), 'View "a.text": must have a string text')
   assert.deepEqual(viewProblems(valid()), { errors: [], warnings: [] })

@@ -7,7 +7,7 @@ import { isBuiltinOverride } from '../../../src/shared/builtins'
 import { joinKey } from '../../../src/shared/key'
 import { Template } from '../../../src/shared/types'
 import { validateTemplate } from '../../../src/shared/validate'
-import { ViewIssue, viewIssueText, viewProblems, VIEW_NAMES } from '../../../src/shared/views'
+import { viewProblems } from '../../../src/shared/views'
 import { ApiError, saveTemplate } from '../api'
 import { applyFields, FieldModel, FieldRow, fieldProblems, fieldsFromTemplate } from '../lib/fields'
 import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/icons'
@@ -15,7 +15,7 @@ import { isDirty } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
-import { applyViews, ViewsModel, viewsFromTemplate } from '../lib/views'
+import { applyViews, splitViewProblems, ViewsModel, viewsFromTemplate } from '../lib/views'
 import { FieldsPane } from './FieldsPane'
 import { IconsSection } from './IconsSection'
 import { IdFields } from './IdFields'
@@ -138,27 +138,10 @@ export function Editor(props: EditorProps) {
     errors.push(...iconErrors(state.icons))
     const rows = fieldProblems(state.fields.rows, state.base.resourceType)
     errors.push(...rows.errors)
-    // A view box shows its own problems under it; the list above leaves them
-    // out. They still block Save: `errors` keeps them.
-    const byView: Record<string, { errors: ViewIssue[]; warnings: ViewIssue[] }> = {}
-    const inline = new Set<string>()
-    const views = viewProblems(working)
-    for (const kind of ['errors', 'warnings'] as const) {
-      for (const issue of views[kind]) {
-        if (issue.view === undefined || !(VIEW_NAMES as readonly string[]).includes(issue.view)) continue
-        const entry = (byView[issue.view] ??= { errors: [], warnings: [] })
-        entry[kind].push(issue)
-        inline.add(viewIssueText(issue))
-      }
-    }
+    // A view box shows its own problems under it and the list above leaves
+    // them out; `errors` keeps them all, so they still block Save.
     const warnings = [...v.warnings, ...rows.warnings]
-    return {
-      errors,
-      warnings,
-      byView,
-      listedErrors: errors.filter((e) => !inline.has(e)),
-      listedWarnings: warnings.filter((w) => !inline.has(w))
-    }
+    return { errors, warnings, ...splitViewProblems(errors, warnings, viewProblems(working)) }
   }, [working, state, saved, key, id, props.existingKeys])
 
   const askUsage = (title: string, body: ReactNode, confirmLabel: string, go: () => void) => {
@@ -410,7 +393,7 @@ export function Editor(props: EditorProps) {
                 model={state.views}
                 issues={problems.byView}
                 readOnly={props.readOnly}
-                onChange={(views) => setState({ ...state, views })}
+                onChange={(name, text) => setState((s) => ({ ...s, views: { ...s.views, [name]: text } }))}
                 confirmReplace={(go) =>
                   setConfirm({
                     title: 'Replace the Detail view?',

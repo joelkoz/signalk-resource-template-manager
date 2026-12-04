@@ -11,11 +11,12 @@ import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { ServerData, useServerData } from '../context'
 import { convertsUnits, makeConverter } from '../lib/unitDisplay'
 import { includesDescription } from '../lib/templates'
-import { previewFormatters, previewWaypoint } from '../lib/views'
+import { markdownLine } from '../lib/markdown'
+import { previewFormatters, previewWaypoint, renderFailureText } from '../lib/views'
 import { IconImage } from './IconImage'
 import { Modal } from './Modal'
 import { NumberInput } from './NumberInput'
-import { markdownLine, ViewMarkdown } from './ViewMarkdown'
+import { ViewMarkdown } from './ViewMarkdown'
 
 interface FormContext {
   server: ServerData
@@ -197,8 +198,8 @@ function PreviewContent({
             </>
           ) : (
             <p className="error">
-              The Detail view does not render ({rendered.detail.error ?? rendered.detail.reason}), so a chartplotter shows its
-              own list of fields instead.
+              The Detail view does not render ({renderFailureText(rendered.detail.reason, rendered.detail.error)}), so a
+              chartplotter shows its own list of fields instead.
             </p>
           )}
         </fieldset>

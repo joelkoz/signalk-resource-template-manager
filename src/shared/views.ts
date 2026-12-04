@@ -33,18 +33,20 @@ export function viewIssueText(issue: ViewIssue): string {
   return issue.view === undefined ? issue.message : `${viewLabel(issue.view)}: ${issue.message}`
 }
 
-// The package's path is `views`, `views.<name>` or `views.<name>.<member>`.
-// A view name may itself contain dots, so the member is cut off the end.
-function viewOfPath(path: string): string | undefined {
+// The package's path is `views` (about `views` itself), `views.<name>` (a
+// view that is not an object) or `views.<name>.text` / `.format` (every other
+// issue). A view name may itself contain dots, even end in `.text`, so the
+// issue's code says which shape the path has.
+function viewOfPath(path: string, code: string): string | undefined {
   if (!path.startsWith('views.')) return undefined
   const rest = path.slice('views.'.length)
-  return rest.replace(/\.(text|format)$/, '')
+  return code === 'view-not-object' ? rest : rest.replace(/\.(text|format)$/, '')
 }
 
 // Some of the package's messages already name the view (`view "x" must be an
 // object`); the label says that, so it is cut from the message.
-function issueFrom(path: string, message: string): ViewIssue {
-  const view = viewOfPath(path)
+function issueFrom({ path, code, message }: { path: string; code: string; message: string }): ViewIssue {
+  const view = viewOfPath(path, code)
   if (view === undefined) return { message }
   const named = `view ${JSON.stringify(view)} `
   const text = message.startsWith(named) ? message.slice(named.length) : message
@@ -58,8 +60,5 @@ function issueFrom(path: string, message: string): ViewIssue {
  */
 export function viewProblems(template: Record<string, unknown>): ViewProblems {
   const result = validateViews(template)
-  return {
-    errors: result.errors.map((e) => issueFrom(e.path, e.message)),
-    warnings: result.warnings.map((w) => issueFrom(w.path, w.message))
-  }
+  return { errors: result.errors.map(issueFrom), warnings: result.warnings.map(issueFrom) }
 }

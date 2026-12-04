@@ -115,9 +115,10 @@ build, and restart that server.
   rendering (the Preview). Never reimplement a view rule here; a rule the
   package lacks belongs in the package. It is a runtime `dependency`
   because the server's validator `require()`s it.
-- **Rendered views are untrusted.** Show them only through `ViewMarkdown`
-  (`react-markdown`, raw HTML skipped, unsafe URLs filtered); never inject
-  rendered output as HTML.
+- **Rendered views are untrusted.** Show them only through `ViewMarkdown`,
+  whose options live in `web/src/lib/markdown.ts` (`react-markdown`, raw HTML
+  skipped, unsafe URLs filtered) and are tested; never inject rendered
+  output as HTML.
 - **Unit formulas are parsed, never evaluated as code.** `web/src/lib/formula.ts`
   accepts arithmetic only; no `eval` or `Function`.
 - **Symbol images load through `<img src>`.** Never inject SVG markup into the

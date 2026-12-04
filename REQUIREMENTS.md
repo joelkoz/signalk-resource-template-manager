@@ -380,6 +380,7 @@ server's session cookie.
 | Symbols | `GET /signalk/v2/api/resources/symbols` |
 | Unit categories | `GET /signalk/v1/unitpreferences/categories` and `GET /signalk/v1/unitpreferences/custom-categories` |
 | Unit preferences | `GET /signalk/v1/unitpreferences/active` |
+| Unit definitions (the units a base unit converts to, for views) | `GET /signalk/v1/unitpreferences/definitions` and `GET /signalk/v1/unitpreferences/custom-definitions` |
 | Waypoint usage count | `GET /signalk/v2/api/resources/waypoints` |
 
 - Keys are URL-encoded with `encodeURIComponent` (colons become `%3A`; the
@@ -401,7 +402,9 @@ server's session cookie.
 - When the symbols or unit-preferences requests fail, the app still works:
   the symbol picker shows only built-in icons, the category picker offers the
   built-in core list (§7.4), and number limits show in each category's base
-  unit.
+  unit. When the unit-definitions requests fail, the Insert menu offers no
+  unit list and a `{{key|<unit>}}` tag shows the plain display value in the
+  Preview.
 
 ### 7.2 List view
 
@@ -647,8 +650,11 @@ box for **Detail** (ten lines, resizable) and one for **Summary** (two
 lines). Both are optional.
 
 - A box shows its view's `text`; a view that is absent, is not an object or
-  has no string `text` shows an empty box. An empty box means no view: emptying
-  a box removes that view, and `views` goes when no view is left. Editing a
+  has no string `text` shows an empty box. An empty box means no view: a box
+  changed to nothing but whitespace removes that view (a blank Summary view
+  would stop clients falling back to the `summary` fields), and `views` goes
+  when no view is left. A stored view whose text is only whitespace is kept
+  while its box is untouched. Editing a
   box sets only that view's `text`: `format` is never written (it defaults to
   `text/markdown`), and a `format` or any other member already on the view,
   and every other view name, are kept. A box the user has not changed leaves
@@ -662,19 +668,24 @@ lines). Both are optional.
     with a known `x-sk-category`, a unit list and **In this unit**
     (`{{key|<unit>}}`). The units are the ones Unit Preferences offers for the
     category's base unit (`GET /signalk/v1/unitpreferences/definitions`, with
-    `/custom-definitions` added), listed by symbol and long name.
+    `/custom-definitions` added), listed by symbol and long name; the list
+    starts on the user's preferred unit for the category.
   - **Section** for the chosen field: **If it has a value** (**If yes** for a
     yes/no field) wraps the selected text in `{{#key}}…{{/key}}`; **If it
     equals** wraps it in `{{#key|eq:<value>}}…{{/key|eq:<value>}}`, the value
     picked from the field's choices (`enum`, or `oneOf`/`anyOf` `const`s;
     `true`/`false` for yes/no) or typed for any other field (trimmed; a brace
-    or line break is refused). With nothing selected the empty section goes
-    at the cursor, with the cursor inside it.
+    or line break is refused). A value a tag cannot test exactly (a choice
+    with spaces around it, which §1.7 trims) disables the button. With
+    nothing selected the empty section goes at the cursor, with the cursor
+    inside it.
   - **Waypoint**: the `@` members: name, description (inserted raw,
     `{{{@description}}}`, to keep its Markdown), position, latitude,
     longitude, template name.
-  The menu closes on a choice, Escape or a click outside it; the text goes
-  in at the cursor (replacing a selection), and the cursor ends after it.
+  The `@` member list comes from the package's `MEMBERS`. The menu closes on
+  a choice, Escape (focus returns to its button) or a click outside it; the
+  text goes in at the cursor (replacing a selection), and the cursor ends
+  after it.
 - **Generate** (Detail only; disabled while the template has no field a view
   can name) writes a starting view: a two-column GFM table of every such
   field, labelled by title (or key). Each row sits in its own section, so a
@@ -689,7 +700,9 @@ lines). Both are optional.
   `summary` show under their box, errors in red and warnings in amber, and
   are left out of the list above the panes. Errors block Save; warnings do
   not. Problems with any other view name, or with `views` itself, stay in
-  the list above the panes.
+  the list above the panes. The lists under a box are tied to it with
+  `aria-describedby` and are not live regions (their messages change with
+  every keystroke).
 
 **Preview popup**
 
@@ -742,9 +755,12 @@ moves the focus out of the field being typed in.
   GitHub-Flavored Markdown. Rendered output is untrusted (#3407 §1.7): it is
   rendered with `react-markdown` (no HTML strings), raw HTML is dropped, and
   link and image URLs pass its URL filter (`javascript:` and other unsafe
-  schemes are removed); links open in a new tab. When the view fails to
-  render, the box says why and that a chartplotter shows its own list of
-  fields instead. When the view does not print `@description` and a
+  schemes are removed); a link or image left without a URL shows as plain
+  text (an image by its alt text), and links open in a new tab. Images with
+  a safe URL load, as a chartplotter rendering the view would load them.
+  The options live in `web/src/lib/markdown.ts`. When the view fails to
+  render, the box says why, in words, and that a chartplotter shows its own
+  list of fields instead. When the view does not print `@description` and a
   Description was typed, a note says the chartplotter shows the description
   too.
 - Date and time fields use the form library's own date and time picker,
@@ -924,7 +940,7 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   `signalk-activecaptain-structured`, detail and summary views included)
   validates with no errors and no warnings.
 - `views`: `viewProblems` says which view each issue is in, including a view
-  name that contains a dot.
+  name that contains a dot or ends in `.text` or `.format`.
 - `glob`: `custom:poi_*`, `poi_*` ≡ `*:poi_*`, exact match, no regex
   metacharacter leaks.
 - `units`: the picker list keeps the server's core order and appends custom
@@ -1024,14 +1040,19 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - Views model: the boxes read `detail` and `summary` (absent, non-object or
   non-string text read as empty); an unchanged template, and every
   ActiveCaptain fixture, comes back as the same object; a changed box sets
-  only `text`, keeping `format`, other members and other views; an emptied
-  box removes its view and the last one removes `views`; `format` is never
-  added.
+  only `text`, keeping `format`, other members and other views; a box
+  emptied or changed to whitespace removes its view, an untouched stored
+  whitespace view is kept, and the last one removes `views`; `format` is
+  never added.
+- Problem split: `detail` and `summary` issues go under their box and out of
+  the list; other view names and `views` itself stay listed; the error list
+  that blocks Save is unchanged.
 - Insert menu: the field list leaves out objects, arrays and names outside
   the name rule, and offers choice values (`enum`, `oneOf`/`anyOf`) and
-  `true`/`false`; comparison literals are trimmed and refused when empty or
-  holding a brace or line break; every `@` member offered validates with no
-  warning; insertion replaces a selection or wraps it.
+  `true`/`false`; a comparison is refused for an empty value, a brace or line
+  break, or spaces around it; the `@` members are the package's, each
+  validating with no warning; insertion replaces a selection or wraps it;
+  render failures read as words; the unit list starts on the preferred unit.
 - Generate: the view validates with no errors or warnings; it renders
   nothing for a waypoint with no values, one header and one row per field
   with a value, every row on its own line; a false yes/no field has no row;
@@ -1045,7 +1066,12 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   sample waypoint and the ActiveCaptain marina's detail and summary views
   render through the package.
 - Plain text: block, row and cell boundaries become spaces, inline runs
-  join, raw HTML is dropped and an image gives its alt text.
+  join, raw HTML is dropped and an image gives its alt text; the real GFM
+  parser reduces a table and escapes to one line.
+- Safe rendering, with the Preview's own options under `react-dom/server`:
+  no `javascript:` (any case, entity-encoded, in a reference definition),
+  `vbscript:` or `data:` URL, no raw HTML, a link or image without a URL as
+  plain text, a safe link opening in a new tab, GFM tables rendered.
 - Import: every ActiveCaptain template imports as new and verbatim; valid
   views with extra members and names round-trip; invalid views make a
   template invalid with a message naming the view.

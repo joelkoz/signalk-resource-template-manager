@@ -4,14 +4,12 @@
 import { isBuiltinOverride } from './builtins'
 import { globMatch } from './glob'
 import { idError, joinKey, resourceTypeError } from './key'
+import { isValidPropertyName } from 'signalk-template-views'
 import { ValidationResult } from './types'
 import { CATEGORY_KEYWORD, NON_QUANTITY_CATEGORIES } from './units'
 import { viewIssueText, viewProblems } from './views'
 
 const RESERVED_PREFIX = /^sk[A-Z]/
-// #3407 §1.8: views give `.`, `|`, `@`, whitespace and braces a meaning, so a
-// declared name may not contain them.
-const PROPERTY_NAME = /^[A-Za-z_][A-Za-z0-9_:-]*$/
 const ROOT_METADATA = new Set(['name', 'description', 'type'])
 
 /** The name rule in words, to follow a colon in a message. */
@@ -36,11 +34,14 @@ function isNonEmptyString(v: unknown): v is string {
 }
 
 /**
- * Whether `name` may be declared in a template's schema (#3407 §1.8). Applies
- * to declared names only: a resource's bag may still hold any other key.
+ * Whether `name` may be declared in a template's schema (#3407 §1.8:
+ * `^[A-Za-z_][A-Za-z0-9_:-]*$`; views give `.`, `|`, `@`, `,`, whitespace and
+ * braces a meaning). The rule is the views package's, so the two never
+ * disagree. Applies to declared names only: a resource's bag may still hold
+ * any other key.
  */
 export function isPropertyName(name: string): boolean {
-  return PROPERTY_NAME.test(name)
+  return isValidPropertyName(name)
 }
 
 export function isReservedName(name: string, resourceType: string): boolean {

@@ -3,11 +3,18 @@
 // rules of the view language live in signalk-template-views; this module
 // only writes text in it and supplies the host's formatting.
 
-import { escapeMarkdown, type Formatters, type Resource } from 'signalk-template-views'
+import {
+  declaredFields,
+  escapeMarkdown,
+  type Formatters,
+  MEMBERS,
+  parseTag,
+  type Resource,
+  type RenderFailure
+} from 'signalk-template-views'
 import { Template } from '../../../src/shared/types'
 import { CATEGORY_KEYWORD, categoryStatus, QuantityCategory } from '../../../src/shared/units'
-import { isPropertyName } from '../../../src/shared/validate'
-import { ViewName, VIEW_NAMES } from '../../../src/shared/views'
+import { ViewIssue, viewIssueText, ViewName, VIEW_NAMES } from '../../../src/shared/views'
 import { formatDateTime } from './dateTime'
 import { compileFormula } from './formula'
 import { convertsUnits, formatForDisplay, makeConverter } from './unitDisplay'
@@ -33,9 +40,11 @@ export function viewsFromTemplate(t: Template): ViewsModel {
 /**
  * The template with the view boxes applied. A box the user has not changed
  * leaves its view exactly as stored, so unknown view names, unknown members
- * and a `format` round-trip verbatim. A changed box sets only `text`; an
- * emptied one removes its view, and `views` goes when nothing is left in it.
- * A `views` that is not an object is replaced only when a box changes.
+ * and a `format` round-trip verbatim. A changed box sets only `text`; a box
+ * changed to nothing but whitespace removes its view (a blank view would
+ * stop clients falling back to the `summary` fields), and `views` goes when
+ * nothing is left in it. A `views` that is not an object is replaced only
+ * when a box changes.
  */
 export function applyViews(t: Template, model: ViewsModel): Template {
   const changed = VIEW_NAMES.filter((name) => model[name] !== shownText(t, name))
@@ -43,7 +52,7 @@ export function applyViews(t: Template, model: ViewsModel): Template {
   const views: Record<string, unknown> = isObject(t.views) ? { ...t.views } : {}
   for (const name of changed) {
     const text = model[name]
-    if (text === '') {
+    if (text.trim() === '') {
       delete views[name]
     } else {
       const old = views[name]
@@ -89,15 +98,13 @@ function choiceValues(prop: Record<string, unknown>): string[] {
 }
 
 /**
- * The fields a view can show: every declared property whose name a view can
- * name (#3407 §1.8). Objects and arrays are left out: views render them empty.
+ * The fields a view can show: the package's declared fields (a name a view
+ * can name, #3407 §1.8, and not reserved). Objects and arrays are left out:
+ * views render them empty.
  */
 export function viewFields(t: Template): ViewField[] {
-  const props = t.schema?.properties
-  if (!isObject(props)) return []
   const fields: ViewField[] = []
-  for (const [key, prop] of Object.entries(props)) {
-    if (!isPropertyName(key) || !isObject(prop)) continue
+  for (const [key, prop] of declaredFields(t)) {
     const type = typeOf(prop)
     if (type === 'object' || type === 'array') continue
     const title = typeof prop.title === 'string' && prop.title.trim() ? prop.title.trim() : ''
@@ -113,15 +120,23 @@ export function viewFields(t: Template): ViewField[] {
   return fields
 }
 
-/** The `@` members #3407 §1.7 defines, with what each one prints. */
-export const MEMBER_CHOICES: ReadonlyArray<{ tag: string; label: string }> = [
-  { tag: '{{@name}}', label: 'Waypoint name' },
-  { tag: '{{{@description}}}', label: 'Waypoint description (its Markdown kept)' },
-  { tag: '{{@position}}', label: 'Position' },
-  { tag: '{{@latitude}}', label: 'Latitude' },
-  { tag: '{{@longitude}}', label: 'Longitude' },
-  { tag: '{{@template}}', label: 'Template name' }
-]
+const MEMBER_LABELS: Record<string, string> = {
+  '@name': 'Waypoint name',
+  '@description': 'Waypoint description (its Markdown kept)',
+  '@position': 'Position',
+  '@latitude': 'Latitude',
+  '@longitude': 'Longitude',
+  '@template': 'Template name'
+}
+
+/**
+ * The `@` members the package defines (#3407 §1.7), with what each prints.
+ * `@description` goes in raw (`{{{…}}}`) to keep its Markdown.
+ */
+export const MEMBER_CHOICES: ReadonlyArray<{ tag: string; label: string }> = MEMBERS.map((m) => ({
+  tag: m === '@description' ? `{{{${m}}}}` : `{{${m}}}`,
+  label: MEMBER_LABELS[m] ?? m
+}))
 
 /** `{{key}}`, or `{{key|format}}`. */
 export function variableTag(key: string, format?: string): string {
@@ -134,14 +149,16 @@ export function sectionTags(ref: string): [string, string] {
 }
 
 /**
- * The reference for "field equals literal" (`kind|eq:full`), or null when the
- * literal cannot be one: empty, or holding a brace or a line break, which
- * would end the tag. Spaces around it are trimmed, as §1.7 trims them.
+ * The reference for "field equals value" (`kind|eq:full`), or null when a
+ * tag cannot test that exact value: an empty value, a brace or line break
+ * (which would end the tag), or anything the package does not read back
+ * unchanged, such as spaces around it (#3407 §1.7 trims them).
  */
-export function comparisonRef(key: string, literal: string): string | null {
-  const value = literal.trim()
+export function comparisonRef(key: string, value: string): string | null {
   if (value === '' || /[{}\r\n]/.test(value)) return null
-  return `${key}|eq:${value}`
+  const ref = `${key}|eq:${value}`
+  const tag = parseTag(ref)
+  return tag.ref === key && tag.operator === 'eq' && tag.literal === value ? ref : null
 }
 
 export interface Insertion {
@@ -357,4 +374,63 @@ export function plainText(node: MdNode): string {
   }
   walk(node)
   return parts.join('').replace(/\s+/g, ' ').trim()
+}
+
+// ---- The editor's problem lists ----
+
+export interface ProblemSplit {
+  /** Each view box's own problems, shown under it. */
+  byView: Partial<Record<ViewName, { errors: ViewIssue[]; warnings: ViewIssue[] }>>
+  /** The rest, for the list above the panes. */
+  listedErrors: string[]
+  listedWarnings: string[]
+}
+
+/**
+ * Splits the editor's problems: a `detail` or `summary` view issue shows
+ * under its box and is left out of the list; every other problem, a view
+ * with no box included, stays in the list. Only the display is split: every
+ * error, wherever shown, still blocks Save.
+ */
+export function splitViewProblems(
+  errors: readonly string[],
+  warnings: readonly string[],
+  views: { errors: ViewIssue[]; warnings: ViewIssue[] }
+): ProblemSplit {
+  const byView: ProblemSplit['byView'] = {}
+  const inline = new Set<string>()
+  for (const kind of ['errors', 'warnings'] as const) {
+    for (const issue of views[kind]) {
+      const name = VIEW_NAMES.find((n) => n === issue.view)
+      if (!name) continue
+      const entry = (byView[name] ??= { errors: [], warnings: [] })
+      entry[kind].push(issue)
+      inline.add(viewIssueText(issue))
+    }
+  }
+  return {
+    byView,
+    listedErrors: errors.filter((e) => !inline.has(e)),
+    listedWarnings: warnings.filter((w) => !inline.has(w))
+  }
+}
+
+const FAILURE_WORDS: Record<RenderFailure, string> = {
+  absent: 'there is no view',
+  'unsupported-format': 'its format is not text/markdown',
+  invalid: 'its text is not valid',
+  error: 'a value could not be formatted'
+}
+
+/** Why a view did not render, in words. */
+export function renderFailureText(reason: RenderFailure, error?: string): string {
+  return error ? `${FAILURE_WORDS[reason] ?? reason}: ${error}` : (FAILURE_WORDS[reason] ?? reason)
+}
+
+/** The unit a unit list starts on: the user's preferred one for the category, else the first. */
+export function preferredUnit(conversions: readonly UnitConversion[], category: string | undefined, activeUnits: unknown): string | undefined {
+  const categories = isObject(activeUnits) && isObject(activeUnits.categories) ? activeUnits.categories : {}
+  const entry = category !== undefined ? categories[category] : undefined
+  const target = isObject(entry) && typeof entry.targetUnit === 'string' ? entry.targetUnit : undefined
+  return conversions.find((c) => c.unit === target)?.unit ?? conversions[0]?.unit
 }

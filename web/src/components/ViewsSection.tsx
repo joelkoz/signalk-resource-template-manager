@@ -11,6 +11,7 @@ import {
   generateDetailView,
   insertAt,
   MEMBER_CHOICES,
+  preferredUnit,
   sectionTags,
   unitConversions,
   variableTag,
@@ -38,9 +39,10 @@ interface Props {
   template: Template
   model: ViewsModel
   /** The validator's view problems, by view name. */
-  issues: Record<string, { errors: ViewIssue[]; warnings: ViewIssue[] }>
+  issues: Partial<Record<ViewName, { errors: ViewIssue[]; warnings: ViewIssue[] }>>
   readOnly: boolean
-  onChange: (model: ViewsModel) => void
+  /** One box's new text. */
+  onChange: (name: ViewName, text: string) => void
   /** Asks before Generate replaces text; calls `go` on yes. */
   confirmReplace: (go: () => void) => void
 }
@@ -62,12 +64,12 @@ export function ViewsSection({ template, model, issues, readOnly, onChange, conf
           fields={fields}
           issues={issues[box.name]}
           readOnly={readOnly}
-          onChange={(text) => onChange({ ...model, [box.name]: text })}
+          onChange={(text) => onChange(box.name, text)}
           onGenerate={
             box.name === 'detail'
               ? () => {
                   const text = generateDetailView(template)
-                  const go = () => onChange({ ...model, detail: text })
+                  const go = () => onChange('detail', text)
                   if (model.detail.trim() === '') go()
                   else confirmReplace(go)
                 }
@@ -139,15 +141,18 @@ function ViewBox({ name, title, hint, rows, text, fields, issues, readOnly, onCh
         value={text}
         readOnly={readOnly}
         aria-invalid={errors.length > 0}
-        aria-describedby={`${id}-hint`}
+        aria-describedby={[`${id}-hint`, errors.length > 0 && `${id}-errors`, warnings.length > 0 && `${id}-warnings`]
+          .filter(Boolean)
+          .join(' ')}
         onChange={(e) => onChange(e.target.value)}
       />
       <span className="hint" id={`${id}-hint`}>{hint}</span>
+      {/* Not a live region: messages carry character offsets, so they change on every keystroke. */}
       {errors.length > 0 && (
-        <ul className="error" role="alert">{errors.map((e) => <li key={e.message}>{e.message}</li>)}</ul>
+        <ul className="error" id={`${id}-errors`}>{errors.map((e) => <li key={e.message}>{e.message}</li>)}</ul>
       )}
       {warnings.length > 0 && (
-        <ul className="warning">{warnings.map((w) => <li key={w.message}>{w.message}</li>)}</ul>
+        <ul className="warning" id={`${id}-warnings`}>{warnings.map((w) => <li key={w.message}>{w.message}</li>)}</ul>
       )}
     </div>
   )
@@ -166,22 +171,34 @@ function InsertMenu({ fields, onInsert }: InsertProps) {
   const [literal, setLiteral] = useState('')
   const panelId = useId()
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
   const server = useServerData()
 
   const field = fields.find((f) => f.key === fieldKey) ?? fields[0]
-  const base = field ? baseUnitOf(field.category, server.categories) : null
+  const numeric = field?.type === 'number' || field?.type === 'integer'
+  // Units only for a number with a known category (§7.4).
+  const base = field && numeric ? baseUnitOf(field.category, server.categories) : null
   const units = useMemo(
     () => (base ? unitConversions(base, server.unitDefinitions, server.customUnitDefinitions) : []),
     [base, server.unitDefinitions, server.customUnitDefinitions]
   )
-  const numeric = field?.type === 'number' || field?.type === 'integer'
-  const chosenUnit = units.find((u) => u.unit === unit)?.unit ?? units[0]?.unit
-  const eqRef = field ? comparisonRef(field.key, field.values.length > 0 ? literal || field.values[0] : literal) : null
+  const chosenUnit =
+    units.find((u) => u.unit === unit)?.unit ?? preferredUnit(units, field?.category, server.activeUnits)
+  // A choice is compared exactly as stored; a typed value is trimmed.
+  const eqRef = field
+    ? comparisonRef(field.key, field.values.length > 0 ? literal || field.values[0] : literal.trim())
+    : null
 
   useEffect(() => {
     if (!open) return
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === 'Escape' : !rootRef.current?.contains(e.target as Node)) setOpen(false)
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return
+        setOpen(false)
+        buttonRef.current?.focus()
+      } else if (!rootRef.current?.contains(e.target as Node)) {
+        setOpen(false)
+      }
     }
     document.addEventListener('keydown', close)
     document.addEventListener('pointerdown', close)
@@ -198,7 +215,7 @@ function InsertMenu({ fields, onInsert }: InsertProps) {
 
   return (
     <div className="insert-menu" ref={rootRef}>
-      <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
+      <button type="button" ref={buttonRef} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
         Insert ▾
       </button>
       {open && (
@@ -267,7 +284,7 @@ function InsertMenu({ fields, onInsert }: InsertProps) {
                       ) : (
                         <input aria-label="Value to compare" value={literal} placeholder="stored value" onChange={(e) => setLiteral(e.target.value)} />
                       )}
-                      <button type="button" disabled={!eqRef} onClick={() => eqRef && put(...sectionTags(eqRef))}>
+                      <button type="button" disabled={!eqRef} title={eqRef ? undefined : "A view cannot test this value"} onClick={() => eqRef && put(...sectionTags(eqRef))}>
                         Wrap
                       </button>
                     </span>
