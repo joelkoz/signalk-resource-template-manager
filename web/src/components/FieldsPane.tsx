@@ -360,6 +360,8 @@ function RowEditor({ row, autoFocus, requiredLocked, onReplace, rows, resourceTy
         <NumberInput id={id('maxlen')} label="Max length" value={row.maxLength} onChange={(maxLength) => onChange({ maxLength })} />
       )}
 
+      {row.kind === 'datetime' && <p className="hint">Stored as an ISO 8601 timestamp and shown in local time.</p>}
+
       {row.kind === 'choice' && <ChoiceEditor row={row} onChange={onChange} />}
 
       {row.kind === 'number' && (

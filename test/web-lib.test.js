@@ -12,6 +12,7 @@ const icons = require(L + 'icons.js')
 const { parseImport, classifyImport, exportListing, stripMeta } = require(L + 'importExport.js')
 const { copyTemplate, blankTemplate, templateShapeError, usableListing, withDescription, includesDescription, withIncludeDescription } = require(L + 'templates.js')
 const { isDirty } = require(L + 'editorState.js')
+const { parseDateTime, formatDateTime } = require(L + 'dateTime.js')
 const { quantityCategories, categoryStatus } = require('../.test-build/src/shared/units.js')
 
 // ---- formula -------------------------------------------------------------
@@ -175,7 +176,9 @@ function sample() {
         nested: { type: 'object', properties: { a: { type: 'string' } } },
         list: { type: 'array', items: { type: 'string' } },
         ro: { type: 'string', readOnly: true },
-        when: { type: 'string', format: 'date-time' },
+        when: { type: 'string', format: 'date-time', title: 'Updated', default: '2026-01-01T00:00:00Z' },
+        whenList: { type: 'string', format: 'date-time', enum: ['2026-01-01T00:00:00Z'] },
+        site: { type: 'string', format: 'uri' },
         multi: { type: ['string', 'null'] },
         nums: { type: 'string', enum: [1, 2] }
       },
@@ -191,8 +194,8 @@ test('fields: kinds are recognised', () => {
   const kinds = Object.fromEntries(m.rows.map((r) => [r.key, r.kind]))
   assert.deepEqual(kinds, {
     notes: 'text', fuel: 'choice', minDepth: 'number', weird: 'number', slips: 'integer', open: 'boolean',
-    'seamark:harbour:category': 'text', nested: 'locked', list: 'locked', ro: 'locked', when: 'locked',
-    multi: 'locked', nums: 'locked'
+    'seamark:harbour:category': 'text', nested: 'locked', list: 'locked', ro: 'locked', when: 'datetime',
+    whenList: 'locked', site: 'locked', multi: 'locked', nums: 'locked'
   })
   assert.ok(m.rows.every((r) => r.saved))
 })
@@ -260,6 +263,49 @@ test('fields: kind change drops keywords the new kind does not manage', () => {
   const out = applyFields(t, m)
   assert.deepEqual(out.schema.properties.fuel, { type: 'string', title: 'Fuel' })
   assert.deepEqual(out.schema.properties.minDepth, { title: 'Min depth', type: 'boolean', examples: [1] })
+})
+
+test('fields: Date and time writes format date-time; changing kind adds or removes it', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = (k) => m.rows.find((r) => r.key === k)
+  assert.equal(row('when').title, 'Updated')
+  // edited, it keeps its unmanaged keywords
+  row('when').title = 'Last updated'
+  let out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.when, {
+    type: 'string', format: 'date-time', title: 'Last updated', default: '2026-01-01T00:00:00Z'
+  })
+  // Text → Date and time drops maxLength and adds the format
+  Object.assign(row('notes'), withKind(row('notes'), 'datetime'))
+  // Date and time → Text drops the format
+  Object.assign(row('when'), withKind(row('when'), 'text'))
+  out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties.notes, {
+    type: 'string', title: 'Notes', pattern: '^a', default: 'a', 'x-z': 1, format: 'date-time'
+  })
+  assert.deepEqual(out.schema.properties.when, { type: 'string', title: 'Last updated', default: '2026-01-01T00:00:00Z' })
+  // a new Date and time row
+  const added = { ...newRow('Inspected', m.rows), kind: 'datetime' }
+  m.rows.push(added)
+  out = applyFields(t, m)
+  assert.deepEqual(out.schema.properties[added.key], { type: 'string', title: 'Inspected', format: 'date-time' })
+  // read back, it is a Date and time row again
+  assert.equal(fieldsFromTemplate(out).rows.find((r) => r.key === added.key).kind, 'datetime')
+  // other formats and a date-time enum stay locked and verbatim
+  assert.deepEqual(out.schema.properties.site, sample().schema.properties.site)
+  assert.deepEqual(out.schema.properties.whenList, sample().schema.properties.whenList)
+})
+
+test('dateTime: strict RFC 3339 shows locally; anything else as stored', () => {
+  const iso = '2026-04-17T11:34:10.679Z'
+  assert.equal(parseDateTime(iso), Date.UTC(2026, 3, 17, 11, 34, 10, 679))
+  assert.equal(parseDateTime('2026-04-17T13:34:10+02:00'), Date.UTC(2026, 3, 17, 11, 34, 10))
+  assert.equal(formatDateTime(iso), new Date(iso).toLocaleString())
+  for (const bad of ['2026-02-30T00:00:00Z', '2026-04-17T24:00:00Z', '2026-04-17', '2026-04-17T11:34:10', '1', 'soon', '']) {
+    assert.equal(parseDateTime(bad), null, bad)
+    assert.equal(formatDateTime(bad), bad, bad)
+  }
 })
 
 test('fields: new rows and deletions', () => {

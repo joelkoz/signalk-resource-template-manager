@@ -8,6 +8,8 @@ import { Component, ReactNode } from 'react'
 import { Template } from '../../../src/shared/types'
 import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { ServerData, useServerData } from '../context'
+import { formatDateTime } from '../lib/dateTime'
+import { DATE_TIME_FORMAT } from '../lib/fields'
 import { convertsUnits, formatForDisplay, makeConverter } from '../lib/unitDisplay'
 import { includesDescription } from '../lib/templates'
 import { IconImage } from './IconImage'
@@ -73,6 +75,7 @@ function summaryText(template: Template, data: Record<string, unknown>, server: 
         const c = makeConverter(categoryStatus(props[key]?.[CATEGORY_KEYWORD], server.categories), server.activeUnits)
         return `${label}: ${formatForDisplay(c.toDisplay(v))}${c.symbol ? ` ${c.symbol}` : ''}`
       }
+      if (typeof v === 'string' && props[key]?.format === DATE_TIME_FORMAT) return `${label}: ${formatDateTime(v)}`
       return `${label}: ${typeof v === 'string' ? v : JSON.stringify(v)}`
     })
     .filter(Boolean)
