@@ -380,7 +380,12 @@ server's session cookie.
   merged listing, create and save are blocked with "A template with id
   `<id>` already exists — choose a different id."
 - A copy takes every member of the source except `id`, `name`, `$source` and
-  `timestamp`; it gets the new name and id. The namespace still defaults to
+  `timestamp`; it gets the new name and id. A copy of **another provider's**
+  template also drops `readOnly: true` from each of its properties: there the
+  flag marks values that provider writes, and in the user's own template
+  nobody would, so the fields could never be filled in (and the editor would
+  show them as locked rows). Nested definitions are copied as they are, and a
+  copy of one of this plugin's own templates keeps its flags. The namespace still defaults to
   `custom`, not the source's. This also covers
   "Duplicate" and "change an id".
 
@@ -807,6 +812,10 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - Schema ↔ field-model mapping for categories: picking a category writes
   `x-sk-category` only; (none) removes it; an unknown category, an integer's
   category and any other `x-` keyword round-trip unchanged.
+- Copy: every member but `id`, `name`, `$source`, `timestamp`; another
+  provider's `readOnly: true` dropped from top-level properties only (their
+  rows then read as authorable kinds); an own template's kept; the source is
+  not modified.
 - Import parser: the three accepted shapes; stripping `$source` /
   `timestamp`; classification new / replace / conflict / invalid; a built-in
   override with `required` is invalid.

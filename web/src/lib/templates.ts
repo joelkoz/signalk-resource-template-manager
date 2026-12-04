@@ -1,4 +1,4 @@
-import { Template } from '../../../src/shared/types'
+import { PLUGIN_ID, Template } from '../../../src/shared/types'
 
 export function blankTemplate(name: string, id: string): Template {
   return {
@@ -11,9 +11,20 @@ export function blankTemplate(name: string, id: string): Template {
   }
 }
 
-/** A copy of `source` under a new name and id (REQUIREMENTS §7.3). */
+/**
+ * A copy of `source` under a new name and id (REQUIREMENTS §7.3). A copy of
+ * another provider's template drops `readOnly: true` from its properties:
+ * there it marks values that provider writes, and in the user's own template
+ * nobody would, so the fields would be unfillable (and locked in the editor).
+ */
 export function copyTemplate(source: Template, name: string, id: string): Template {
-  const { id: _id, name: _name, $source: _s, timestamp: _t, ...rest } = structuredClone(source)
+  const { id: _id, name: _name, $source: from, timestamp: _t, ...rest } = structuredClone(source)
+  const properties = rest.schema?.properties
+  if (from !== PLUGIN_ID && properties && typeof properties === 'object') {
+    for (const prop of Object.values(properties)) {
+      if (prop && typeof prop === 'object' && prop.readOnly === true) delete prop.readOnly
+    }
+  }
   return { ...rest, resourceType: source.resourceType, id, name, schema: rest.schema }
 }
 

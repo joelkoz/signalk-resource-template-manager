@@ -593,7 +593,8 @@ test('copy takes every member except id, name and metadata', () => {
   assert.equal(copy.name, 'My marina')
   assert.equal('$source' in copy, false)
   assert.deepEqual(copy.views, { x: 1 })
-  assert.deepEqual(copy.schema, sample().schema)
+  const { readOnly: _ro, ...ro } = sample().schema.properties.ro
+  assert.deepEqual(copy.schema, { ...sample().schema, properties: { ...sample().schema.properties, ro } })
   copy.schema.properties.notes.title = 'changed'
   assert.equal(src.schema.properties.notes.title, 'Notes')
   assert.deepEqual(blankTemplate('Dive site', 'custom:dive-site'), {
@@ -602,6 +603,35 @@ test('copy takes every member except id, name and metadata', () => {
   // a copy keeps the source's setting, including its absence
   assert.equal('includeDescription' in copyTemplate(sample(), 'X', 'custom:x'), false)
   assert.equal(copyTemplate({ ...sample(), includeDescription: true }, 'X', 'custom:x').includeDescription, true)
+})
+
+test('copy of another provider drops readOnly; a copy of an own template keeps it', () => {
+  const src = (from) => ({
+    ...sample(),
+    $source: from,
+    schema: { type: 'object', properties: {
+      a: { type: 'string', readOnly: true, title: 'A' },
+      b: { type: 'string', enum: ['Yes', 'No'], readOnly: true },
+      c: { type: 'object', readOnly: true, properties: { d: { type: 'string', readOnly: true } } },
+      e: { type: 'string', readOnly: false }
+    } }
+  })
+  const theirs = src('signalk-activecaptain-structured')
+  const other = copyTemplate(theirs, 'X', 'custom:x')
+  assert.deepEqual(other.schema.properties.a, { type: 'string', title: 'A' })
+  assert.deepEqual(other.schema.properties.b, { type: 'string', enum: ['Yes', 'No'] })
+  // only the property's own flag; nested definitions are copied as they are
+  assert.deepEqual(other.schema.properties.c, { type: 'object', properties: { d: { type: 'string', readOnly: true } } })
+  assert.deepEqual(other.schema.properties.e, { type: 'string', readOnly: false })
+  // the rows are now authorable kinds
+  const kinds = fieldsFromTemplate(other, false).rows.map((r) => r.kind)
+  assert.deepEqual(kinds, ['text', 'choice', 'locked', 'text'])
+  // the source is untouched
+  assert.equal(theirs.schema.properties.a.readOnly, true)
+  assert.equal(theirs.schema.properties.c.readOnly, true)
+  // an own template keeps its readOnly
+  const own = copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x')
+  assert.equal(own.schema.properties.a.readOnly, true)
 })
 
 // ---- editor state --------------------------------------------------------
