@@ -405,6 +405,9 @@ server's session cookie.
   - `userCreatable: false`: there it means only that provider creates such
     waypoints, so a chartplotter leaves the template out of its list of
     templates to create a waypoint from. The user's copy must be offered.
+  - `description`: it describes that provider's data (ActiveCaptain's says
+    "community data, read-only"), which is no longer true of the copy. The
+    copy starts with an empty description for the user to write.
 
   A copy of one of this plugin's own templates keeps its flags. The namespace still defaults to
   `custom`, not the source's. This also covers
