@@ -621,10 +621,11 @@ test('copy defaults: "(Custom)" name and the source id under custom', () => {
   assert.equal(fromOtherProvider({ $source: 'signalk-resource-template-manager' }), false)
 })
 
-test('copy of another provider drops readOnly; a copy of an own template keeps it', () => {
+test('copy of another provider drops readOnly and userCreatable: false; an own copy keeps them', () => {
   const src = (from) => ({
     ...sample(),
     $source: from,
+    userCreatable: false,
     schema: { type: 'object', properties: {
       a: { type: 'string', readOnly: true, title: 'A' },
       b: { type: 'string', enum: ['Yes', 'No'], readOnly: true },
@@ -634,6 +635,10 @@ test('copy of another provider drops readOnly; a copy of an own template keeps i
   })
   const theirs = src('signalk-activecaptain-structured')
   const other = copyTemplate(theirs, 'X', 'custom:x')
+  assert.equal('userCreatable' in other, false)
+  assert.equal(theirs.userCreatable, false)
+  // userCreatable: true is left alone
+  assert.equal(copyTemplate({ ...theirs, userCreatable: true }, 'X', 'custom:x').userCreatable, true)
   assert.deepEqual(other.schema.properties.a, { type: 'string', title: 'A' })
   assert.deepEqual(other.schema.properties.b, { type: 'string', enum: ['Yes', 'No'] })
   // only the property's own flag; nested definitions are copied as they are
@@ -648,6 +653,7 @@ test('copy of another provider drops readOnly; a copy of an own template keeps i
   // an own template keeps its readOnly
   const own = copyTemplate(src('signalk-resource-template-manager'), 'X', 'custom:x')
   assert.equal(own.schema.properties.a.readOnly, true)
+  assert.equal(own.userCreatable, false)
 })
 
 // ---- editor state --------------------------------------------------------

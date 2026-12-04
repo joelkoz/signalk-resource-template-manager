@@ -390,11 +390,16 @@ server's session cookie.
   plugin's own templates get no defaults.
 - A copy takes every member of the source except `id`, `name`, `$source` and
   `timestamp`; it gets the new name and id. A copy of **another provider's**
-  template also drops `readOnly: true` from each of its properties: there the
-  flag marks values that provider writes, and in the user's own template
-  nobody would, so the fields could never be filled in (and the editor would
-  show them as locked rows). Nested definitions are copied as they are, and a
-  copy of one of this plugin's own templates keeps its flags. The namespace still defaults to
+  template also drops the flags that describe that provider's own data:
+  - `readOnly: true` from each of its properties: there the flag marks values
+    that provider writes, and in the user's own template nobody would, so the
+    fields could never be filled in (and the editor would show them as locked
+    rows). Nested definitions are copied as they are.
+  - `userCreatable: false`: there it means only that provider creates such
+    waypoints, so a chartplotter leaves the template out of its list of
+    templates to create a waypoint from. The user's copy must be offered.
+
+  A copy of one of this plugin's own templates keeps its flags. The namespace still defaults to
   `custom`, not the source's. This also covers
   "Duplicate" and "change an id".
 
@@ -823,8 +828,8 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   category and any other `x-` keyword round-trip unchanged.
 - Copy: every member but `id`, `name`, `$source`, `timestamp`; another
   provider's `readOnly: true` dropped from top-level properties only (their
-  rows then read as authorable kinds); an own template's kept; the source is
-  not modified.
+  rows then read as authorable kinds) and its `userCreatable: false` dropped;
+  an own template's kept; the source is not modified.
 - Import parser: the three accepted shapes; stripping `$source` /
   `timestamp`; classification new / replace / conflict / invalid; a built-in
   override with `required` is invalid.
