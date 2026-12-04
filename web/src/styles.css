@@ -190,3 +190,25 @@ ul.error, ul.warning { margin: 0.25rem 0; padding-left: 1.2rem; }
   .list, .editor { padding-left: 0.5rem; padding-right: 0.5rem; }
   .pane { padding: 0.75rem; }
 }
+
+/* Views (REQUIREMENTS §7.4, Views) */
+.views-pane { grid-column: 1 / -1; }
+.view-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.view-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; resize: vertical; }
+.insert-menu { position: relative; }
+.insert-panel {
+  position: absolute; right: 0; top: calc(100% + 0.25rem); z-index: 10; width: min(30rem, 90vw);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 0.75rem;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
+}
+.insert-panel h3 { margin: 0.5rem 0 0.35rem; font-size: 0.9rem; }
+.insert-panel h3:first-child { margin-top: 0; }
+.insert-panel select, .insert-panel input { width: auto; max-width: 100%; }
+.insert-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.4rem; }
+.view-output { overflow-wrap: anywhere; }
+.view-output table { border-collapse: collapse; }
+.view-output th, .view-output td { border: 1px solid var(--border); padding: 0.2rem 0.5rem; text-align: left; vertical-align: top; }
+.view-output thead th:empty { padding: 0; border: 0; }
+.view-output img { max-width: 100%; }
+.waypoint-card .summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40rem; }
+.waypoint-card > div { min-width: 0; }

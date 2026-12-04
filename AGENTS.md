@@ -27,7 +27,7 @@ it as an example.
 ```text
 src/            server plugin (TypeScript → plugin/, CommonJS)
   shared/       the template contract: types, key split, validation, glob, units,
-                built-in waypoint ids.
+                built-in waypoint ids, views.
                 Imported by the server AND the web app — the one place a
                 contract rule lives.
 web/            React + Vite web app (→ public/)
@@ -110,6 +110,14 @@ build, and restart that server.
   the user's preferred unit for that category. There is no unit keyword —
   don't write, read or special-case one. The category list comes from the
   server; `src/shared/units.ts` holds only the fallback core list and helpers.
+- **View rules come from `signalk-template-views`**, the reference
+  implementation of #3407 §1.7: validation (`src/shared/views.ts`) and
+  rendering (the Preview). Never reimplement a view rule here; a rule the
+  package lacks belongs in the package. It is a runtime `dependency`
+  because the server's validator `require()`s it.
+- **Rendered views are untrusted.** Show them only through `ViewMarkdown`
+  (`react-markdown`, raw HTML skipped, unsafe URLs filtered); never inject
+  rendered output as HTML.
 - **Unit formulas are parsed, never evaluated as code.** `web/src/lib/formula.ts`
   accepts arithmetic only; no `eval` or `Function`.
 - **Symbol images load through `<img src>`.** Never inject SVG markup into the

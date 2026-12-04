@@ -30,7 +30,15 @@ does that as usual.
 - Limits are shown in your own units (Signal K Unit Preferences).
 - Pick a default icon and the icons a waypoint of this kind may use, from the
   standard chart icons or your own symbols.
-- A live preview of the form your chartplotter will show.
+- Views (optional): decide how a waypoint of this kind is displayed. A
+  **Detail** view lays out its details, for example as a table, and a
+  **Summary** view writes the one line shown in lists and popups. Views are
+  short Markdown texts with `{{field}}` tags. An **Insert** menu adds fields,
+  units and "show this only if…" sections for you, and **Generate** writes a
+  starting table of every field. Chartplotters without view support show the
+  waypoint as before.
+- A live preview of the form your chartplotter will show, the waypoint's
+  summary line, and its Detail view, as you type.
 - Import and export templates as JSON files.
 - Works on a phone or tablet as well as a desktop browser.
 

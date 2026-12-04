@@ -209,7 +209,7 @@ test('warning 4: icon matches none of icons', () => {
 
 test('unknown members and keywords are not errors', () => {
   const r = check((t) => {
-    t.views = { card: {} }
+    t.display = { card: {} }
     t.schema.$schema = 'https://json-schema.org/draft/2020-12/schema'
     t.schema.properties.minDepth['x-other'] = 1
     t.schema.properties.nested = { type: 'object', properties: { a: { type: 'string' } } }
@@ -237,4 +237,58 @@ test('glob: exact match and no regex metacharacter leaks', () => {
   assert.equal(globMatch('a+', 'aa'), false)
   assert.equal(globMatch('(x)', '(x)'), true)
   assert.equal(globMatch('[ab]', 'a'), false)
+})
+
+// ---- views (#3407 §1.7, §1.9; REQUIREMENTS §5 error 15, warning 8) -------
+const { viewProblems, viewIssueText } = require('../.test-build/src/shared/views.js')
+const AC = require('./fixtures/activecaptain-templates.json')
+
+test('views: valid views have no errors and no warnings', () => {
+  const r = check((t) => {
+    t.views = {
+      detail: { text: '{{#minDepth}}Depth {{minDepth}}{{/minDepth}}{{#fuelDiesel}} · diesel{{/fuelDiesel}}', format: 'text/markdown' },
+      summary: { text: '{{vhfChannel}} {{@name}} {{{@description}}}' },
+      map: { text: '{{#minDepth,vhfChannel}}x{{/minDepth,vhfChannel}}', 'x-other': 1 }
+    }
+  })
+  assert.deepEqual(r, { errors: [], warnings: [] })
+})
+
+test('error 15: views break the view rules, each named by its view', () => {
+  const errors = (views) => check((t) => (t.views = views)).errors
+  assert.deepEqual(errors([]), ['views must be an object'])
+  assert.deepEqual(errors({ detail: 'x' }), ['Detail view: must be an object'])
+  assert.deepEqual(errors({ detail: {} }), ['Detail view: must have a string text'])
+  assert.deepEqual(errors({ summary: { text: 1 } }), ['Summary view: must have a string text'])
+  assert.match(errors({ detail: { text: 'x', format: 'text/html' } })[0], /^Detail view: has format "text\/html"; the only format defined is text\/markdown$/)
+  assert.match(errors({ detail: { text: '{{#minDepth}}x' } })[0], /^Detail view: Unclosed section "minDepth"/)
+  assert.match(errors({ detail: { text: '{{> p}}' } })[0], /^Detail view: partials are not allowed/)
+  assert.match(errors({ detail: { text: '{{=<% %>=}}' } })[0], /^Detail view: delimiter changes are not allowed/)
+  assert.match(errors({ detail: { text: '{{#minDepth|ft}}x{{/minDepth|ft}}' } })[0], /^Detail view: a section tag takes no format/)
+  assert.match(errors({ detail: { text: '{{minDepth,vhfChannel}}' } })[0], /^Detail view: a comma list is allowed only in a section tag/)
+  assert.match(errors({ map: { text: '{{#a' } })[0], /^View "map": /)
+})
+
+test('warning 8: a view names an undeclared field or an unknown member', () => {
+  const r = check((t) => (t.views = { detail: { text: '{{depth}} {{@nope}}' } }))
+  assert.deepEqual(r.errors, [])
+  assert.equal(r.warnings.length, 2)
+  assert.match(r.warnings[0], /^Detail view: \{\{depth\}\}: "depth" is not a field the template's schema declares/)
+  assert.match(r.warnings[1], /^Detail view: \{\{@nope\}\}: @nope is not a defined @ member/)
+})
+
+test('viewProblems says which view each issue is in', () => {
+  const t = { ...valid(), views: { detail: { text: '{{x}}' }, 'a.text': { text: 1 } } }
+  const p = viewProblems(t)
+  assert.deepEqual(p.errors.map((e) => e.view), ['a.text'])
+  assert.deepEqual(p.warnings.map((e) => e.view), ['detail'])
+  assert.equal(viewIssueText(p.errors[0]), 'View "a.text": must have a string text')
+  assert.deepEqual(viewProblems(valid()), { errors: [], warnings: [] })
+})
+
+test('the ActiveCaptain templates, views included, validate with no errors', () => {
+  for (const [key, t] of Object.entries(AC.templates)) {
+    assert.ok(t.views, `${key} has views`)
+    assert.deepEqual(validateTemplate(key, t), { errors: [], warnings: [] }, key)
+  }
 })

@@ -6,6 +6,7 @@ import { globMatch } from './glob'
 import { idError, joinKey, resourceTypeError } from './key'
 import { ValidationResult } from './types'
 import { CATEGORY_KEYWORD, NON_QUANTITY_CATEGORIES } from './units'
+import { viewIssueText, viewProblems } from './views'
 
 const RESERVED_PREFIX = /^sk[A-Z]/
 // #3407 §1.8: views give `.`, `|`, `@`, whitespace and braces a meaning, so a
@@ -171,6 +172,11 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
       warnings.push(`The default icon "${icon}" is not one of the allowed icons`)
     }
   }
+
+  // Views (#3407 §1.7): their text is checked against the declared fields.
+  const views = viewProblems(body)
+  errors.push(...views.errors.map(viewIssueText))
+  warnings.push(...views.warnings.map(viewIssueText))
 
   return { errors, warnings }
 }

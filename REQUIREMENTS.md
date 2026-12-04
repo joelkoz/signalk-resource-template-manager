@@ -46,7 +46,8 @@ The plugin:
   `pob`) in the UI. The provider accepts bare ids (from import or a direct
   write), the UI only creates namespaced ids, and an override can never mark
   fields required (§4.2).
-- `views` / display templates (#3407 open question 8).
+- Views other than `detail` and `summary`. Other view names round-trip only
+  (§4).
 - Validating waypoints against templates (#3407 open question 4).
 - Authoring icon patterns (`custom:poi_*`). Patterns round-trip only (§7.6).
 - Authoring nested objects, arrays and `readOnly` fields. They round-trip
@@ -74,8 +75,10 @@ Build output (`plugin/`, `public/`) is gitignored and shipped through the
 (`npm run build 1>&2`) so `npm pack --dry-run --json` stays parseable on npm 10.
 
 The only runtime `dependencies` are modules the plugin `require()`s on the
-server. Web app libraries (React, `@rjsf/*`, Vite) are `devDependencies`: they
-are bundled into `public/` at build time.
+server: `signalk-template-views`, which the shared validator (§5) calls to
+check views (it ships CommonJS as well as ESM). Web app libraries (React,
+`@rjsf/*`, `react-markdown`, `remark-gfm`, the `mdast`/`micromark` GFM parser,
+Vite) are `devDependencies`: they are bundled into `public/` at build time.
 
 The plugin exposes a JSON schema for its configuration (an empty object in v1;
 the plugin has no options). This keeps the registry's "exposes a schema" check
@@ -95,6 +98,7 @@ src/                 server plugin (TypeScript, CommonJS) → plugin/
     builtins.ts      built-in waypoint ids and the override rule, §4.2
     glob.ts          icon glob matcher, §7.6
     units.ts         x-sk-category: fallback category list + helpers, §7.4
+    views.ts         views (signalk-template-views), worded per view, §5
 web/                 React + Vite web app → public/
   index.html
   src/
@@ -134,7 +138,11 @@ Shape (from #3407 §1.5 and #3077 §1.3; members this plugin understands):
   "summary": ["minDepth", "vhfChannel"], // optional, ordered subset of field names
   "icon": "marina",                      // optional, default symbol (Symbols API ref)
   "icons": ["marina", "custom:poi_*"],   // optional, allowed symbols (globs)
-  "includeDescription": true             // optional, default false (see below)
+  "includeDescription": true,            // optional, default false (see below)
+  "views": {                             // optional, rendered displays (#3407 §1.7)
+    "detail":  { "text": "{{#minDepth}}Depth **{{minDepth}}**{{/minDepth}}" },
+    "summary": { "text": "{{vhfChannel}}{{#fuelDiesel}} · diesel{{/fuelDiesel}}" }
+  }
 }
 ```
 
@@ -147,6 +155,17 @@ description a resource already has; it only does not prompt for one. `name`
 is always offered and has no such switch. The editor's **New → Blank**
 template starts with `includeDescription: true`; a copy keeps its source's
 setting.
+
+`views` maps a view name to `{ "text": <Mustache template>, "format"?:
+"text/markdown" }` (#3407 §1.7). `detail` renders the template-data part of a
+waypoint's details and `summary` one line for lists and popups; both are
+optional, and a client without view support uses `summary` and its own field
+display. The view language (tag names, formats, comparisons, `@` members,
+escaping) is defined by #3407 §1.7 and implemented by the
+`signalk-template-views` package, which this plugin uses for every view rule:
+validation (§5) and the Preview (§7.4). It never reimplements them. The
+editor authors `detail` and `summary` (§7.4); any other view name, any other
+member of a view, and `format` round-trip verbatim.
 
 On the wire the provider adds `$source: "signalk-resource-template-manager"`
 and `timestamp` (ISO 8601, last write). Neither is stored from a request body:
@@ -246,6 +265,15 @@ Errors (from #3407 §1.6 and §1.9):
     or warning 1. The rule covers declared names only: the bag stays open, and
     names in `required`, `summary` or a nested definition are not declared
     fields (warnings 2 and 3 still apply to the first two).
+15. `views` breaks a rule of #3407 §1.9, as `validateViews` from
+    `signalk-template-views` reports it: `views` is not an object; a view is
+    not an object or has no string `text`; a `format` other than
+    `text/markdown`; `text` that is not valid Mustache, nests sections more
+    than 64 deep, uses a partial or a delimiter change, puts a format in a
+    section tag, or uses a comma list outside a section tag or with a
+    specifier. The message starts with the view: `Detail view: …`,
+    `Summary view: …`, or `View "<name>": …` for any other name. An absent
+    `views` is valid.
 
 Warnings:
 
@@ -262,6 +290,11 @@ Warnings:
    `integer`.
 7. A number property's `x-sk-category` is a non-quantity category
    (`dateTime`, `epoch`, `unitless`, `boolean`).
+8. A view's tag names a field the schema does not declare (#3407 §1.9), an
+   undefined `@` member, an undefined operator, or a format on an `@` member
+   (none are defined yet): the warnings `validateViews` reports, named by
+   view as for error 15. Tags are checked only once the text parses, so a
+   view whose text is not valid gets no warning 8.
 
 The validator is pure (no I/O) and shared by the server and the web app.
 
@@ -607,14 +640,65 @@ template never names a unit.
   `x-` keyword on a property is kept untouched under the round-trip rule
   (§7.5).
 
+**Views** (#3407 §1.7)
+
+Below the two panes, full width: a **Views** section with a monospace text
+box for **Detail** (ten lines, resizable) and one for **Summary** (two
+lines). Both are optional.
+
+- A box shows its view's `text`; a view that is absent, is not an object or
+  has no string `text` shows an empty box. An empty box means no view: emptying
+  a box removes that view, and `views` goes when no view is left. Editing a
+  box sets only that view's `text`: `format` is never written (it defaults to
+  `text/markdown`), and a `format` or any other member already on the view,
+  and every other view name, are kept. A box the user has not changed leaves
+  its view exactly as stored.
+- Each box has an **Insert** menu, so an author never types a field name:
+  - **Field**: a list of the declared fields a view can name (§1.8 names;
+    `object` and `array` fields are left out, since views render them empty),
+    shown as `Title (key)`. For the chosen field: **Value** (`{{key}}`, in the
+    user's units, a choice by its title), **Number only** for numbers
+    (`{{key|value}}`), **Stored value** (`{{key|raw}}`), and, for a number
+    with a known `x-sk-category`, a unit list and **In this unit**
+    (`{{key|<unit>}}`). The units are the ones Unit Preferences offers for the
+    category's base unit (`GET /signalk/v1/unitpreferences/definitions`, with
+    `/custom-definitions` added), listed by symbol and long name.
+  - **Section** for the chosen field: **If it has a value** (**If yes** for a
+    yes/no field) wraps the selected text in `{{#key}}…{{/key}}`; **If it
+    equals** wraps it in `{{#key|eq:<value>}}…{{/key|eq:<value>}}`, the value
+    picked from the field's choices (`enum`, or `oneOf`/`anyOf` `const`s;
+    `true`/`false` for yes/no) or typed for any other field (trimmed; a brace
+    or line break is refused). With nothing selected the empty section goes
+    at the cursor, with the cursor inside it.
+  - **Waypoint**: the `@` members: name, description (inserted raw,
+    `{{{@description}}}`, to keep its Markdown), position, latitude,
+    longitude, template name.
+  The menu closes on a choice, Escape or a click outside it; the text goes
+  in at the cursor (replacing a selection), and the cursor ends after it.
+- **Generate** (Detail only; disabled while the template has no field a view
+  can name) writes a starting view: a two-column GFM table of every such
+  field, labelled by title (or key). Each row sits in its own section, so a
+  field with no value (a yes/no field that is not Yes) has no row, and the
+  header row in one section over a comma list of every field, so a waypoint
+  with no values shows no table. Every line break starts a row on a line
+  that also holds text, so Mustache's standalone-tag rule never removes one.
+  A label is Markdown-escaped and its braces backslash-escaped, so a title
+  can never open a tag. If the Detail box is not empty, a confirm dialog asks
+  before replacing its text.
+- The validator's view problems (error 15, warning 8) for `detail` and
+  `summary` show under their box, errors in red and warnings in amber, and
+  are left out of the list above the panes. Errors block Save; warnings do
+  not. Problems with any other view name, or with `views` itself, stay in
+  the list above the panes.
+
 **Preview popup**
 
 The **Preview** button opens a popup (closed with **Close** or Escape). In the
 JSON tab it previews the JSON text as typed, or says why it cannot. The popup
-has two group boxes: **Input form** (the Name and Description boxes and the
-Details form) and
-**Chartplotter listing** (the waypoint card). Typing in the popup never moves
-the focus out of the field being typed in.
+has up to three group boxes: **Input form** (the Name and Description boxes
+and the Details form), **Chartplotter listing** (the waypoint card) and, when
+the template has a `detail` view, **Detail view**. Typing in the popup never
+moves the focus out of the field being typed in.
 
 - The **Details form** exactly as a client renders it from the schema, using
   `@rjsf/core` with `@rjsf/validator-ajv8` (the same form library as the
@@ -635,12 +719,34 @@ the focus out of the field being typed in.
   non-quantity category, or none, and all Whole number fields (whose limits
   the editor shows raw), use the plain number widget.
 - Below the form, a **waypoint card**: the default icon, the Name typed
-  above (or "Sample waypoint"), the template name, and the summary line built
-  from the `summary` fields' current form values (number fields with a known
-  category in the user's units, whole numbers as entered, booleans as Yes/No,
-  Date and time fields in local date and time, empty values omitted): the
-  same values the form above shows. A date-time `enum` (a locked row) shows
-  as stored, as the form does.
+  above (or "Sample waypoint"), the template name, and the summary line from
+  `renderSummary` (`signalk-template-views`): the `summary` view when it
+  renders, otherwise the `summary` fields' values joined by " · " (empty
+  values and false yes/no fields left out, a true yes/no field by its title),
+  as a chartplotter using the package shows it. The Markdown is reduced to
+  plain text on one line (raw HTML dropped, an image by its alt text) and
+  cut off with an ellipsis when it does not fit. Hovering it says whether
+  it came from the view or the fields.
+- **Views render from the popup's scratch values** and the editor's unsaved
+  view text, and update as either changes. The sample waypoint is a Point
+  at a fixed position, so `@position` shows something, with the Name and
+  Description typed above (an empty Description is left out). Values are
+  formatted as the form shows them: a number with a known category in the
+  user's preferred unit with its symbol (`{{key|value}}` without the symbol),
+  `{{key|<unit>}}` converted with that unit's Unit Preferences formula (a
+  unit the category does not offer shows the plain display value), whole
+  numbers and numbers without a known category as entered, date-times in
+  local time, positions in degrees and decimal minutes (`50° 45.558′ N,
+  001° 17.730′ W`).
+- **Detail view**: the `detail` view rendered with `renderView` and shown as
+  GitHub-Flavored Markdown. Rendered output is untrusted (#3407 §1.7): it is
+  rendered with `react-markdown` (no HTML strings), raw HTML is dropped, and
+  link and image URLs pass its URL filter (`javascript:` and other unsafe
+  schemes are removed); links open in a new tab. When the view fails to
+  render, the box says why and that a chartplotter shows its own list of
+  fields instead. When the view does not print `@description` and a
+  Description was typed, a note says the chartplotter shows the description
+  too.
 - Date and time fields use the form library's own date and time picker,
   which keeps the form data as an ISO 8601 timestamp in UTC.
 - The preview's form data is scratch state: it is kept while the editor is
@@ -730,6 +836,10 @@ drop them); the user removes them in the JSON tab. The glob matcher in
 - `resourceType` and `id` cannot be changed here after the first save (an
   attempt is a validation error in the UI: "id is locked; use New → Start
   from").
+- `views` round-trips verbatim through the JSON tab and back to the form:
+  view names the editor has no box for, a view's `format` and any other
+  member of a view stay as written. An invalid view (error 15) does not block
+  the switch to Form; its box shows the error.
 
 ### 7.9 Change safety
 
@@ -758,7 +868,8 @@ drop them); the user removes them in the JSON tab. The glob matcher in
   invalid (with errors). A built-in override that marks fields required is
   invalid (error 13); import does not strip `required` for the user. A
   property name outside the name rule (error 14) is invalid too; import does
-  not rename it. The user confirms; replacements need an explicit
+  not rename it. So is a template whose views break error 15. Valid `views`
+  are imported verbatim. The user confirms; replacements need an explicit
   per-item tick.
 - Import writes each accepted template with `PUT` and reports per-item
   success or failure.
@@ -796,7 +907,7 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   `waypoints` template with a built-in bare id in any case, never a
   namespaced id, another bare id or another resource type; stripping
   `required` keeps every other member and does not modify its input.
-- `validate`: one test per error 1–14 and warning 1–7 in §5; a valid template
+- `validate`: one test per error 1–15 and warning 1–8 in §5; a valid template
   produces no errors and no warnings; `additionalProperties: true` and absent
   both pass; `coordinatesMeta` is an error for routes only; `skipper`,
   `skiff`, `sky` are not reserved; `skIcon`, `skType` are. Error 14 rejects
@@ -804,6 +915,16 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   leading digit, `:` or `-`, naming the property once; it accepts
   `seamark:harbour:category`, `ac:reviewScore`, `marker-color` and a leading
   `_`; it ignores names in `required`, `summary` and nested definitions.
+  Error 15 covers each rule (not an object, a view not an object, no string
+  `text`, a bad `format`, invalid Mustache, a partial, a delimiter change, a
+  format in a section tag, a comma list outside a section) with its message
+  naming the view; warning 8 an undeclared field and an unknown `@` member.
+  Valid views, a `format` and an unknown view name pass with no warnings.
+  Every ActiveCaptain template in `test/fixtures/` (generated by
+  `signalk-activecaptain-structured`, detail and summary views included)
+  validates with no errors and no warnings.
+- `views`: `viewProblems` says which view each issue is in, including a view
+  name that contains a dot.
 - `glob`: `custom:poi_*`, `poi_*` ≡ `*:poi_*`, exact match, no regex
   metacharacter leaks.
 - `units`: the picker list keeps the server's core order and appends custom
@@ -823,8 +944,10 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - `getResource` with a property path returns the nested value; unknown key and
   unknown path reject with `code: 'ENOENT'`; `deleteResource` of an unknown key
   rejects with `code: 'ENOENT'`.
-- Every validation error rejects `setResource` and leaves storage unchanged.
-- Unknown members and keywords survive a write and read verbatim.
+- Every validation error rejects `setResource` and leaves storage unchanged,
+  an invalid view included; a view warning is logged and the write proceeds.
+- Unknown members and keywords survive a write and read verbatim, `views`
+  included (a `format`, an unknown member of a view, an unknown view name).
 - File names: keys differing only in case map to different files; a key with
   colons produces a hex file name; reload from disk reproduces the same
   listing; a corrupt file and a file whose key does not match its name are
@@ -898,6 +1021,34 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   is invalid.
 - `requiredEditable`: Required is locked off on a built-in override and free
   otherwise; a required row on an override can still be unchecked.
+- Views model: the boxes read `detail` and `summary` (absent, non-object or
+  non-string text read as empty); an unchanged template, and every
+  ActiveCaptain fixture, comes back as the same object; a changed box sets
+  only `text`, keeping `format`, other members and other views; an emptied
+  box removes its view and the last one removes `views`; `format` is never
+  added.
+- Insert menu: the field list leaves out objects, arrays and names outside
+  the name rule, and offers choice values (`enum`, `oneOf`/`anyOf`) and
+  `true`/`false`; comparison literals are trimmed and refused when empty or
+  holding a brace or line break; every `@` member offered validates with no
+  warning; insertion replaces a selection or wraps it.
+- Generate: the view validates with no errors or warnings; it renders
+  nothing for a waypoint with no values, one header and one row per field
+  with a value, every row on its own line; a false yes/no field has no row;
+  a title with `|` or braces stays a label; a template with no fields gives
+  no text; the ActiveCaptain marina template's generated view renders a
+  table.
+- Preview formatting: units from the definitions with custom ones added; a
+  number in the preferred unit with and without its symbol, in a unit named
+  by key or symbol, in the base unit, and `null` for a unit the category does
+  not offer; positions in degrees and decimal minutes, rounding 60′ up; the
+  sample waypoint and the ActiveCaptain marina's detail and summary views
+  render through the package.
+- Plain text: block, row and cell boundaries become spaces, inline runs
+  join, raw HTML is dropped and an image gives its alt text.
+- Import: every ActiveCaptain template imports as new and verbatim; valid
+  views with extra members and names round-trip; invalid views make a
+  template invalid with a message naming the view.
 
 ### 9.4 Manual checks (Phase 3, independent server instance)
 
@@ -935,6 +1086,13 @@ directory), never a shared one.
     Required checkbox is disabled, with the hint under Properties. In the JSON
     tab, adding `"required": [...]` to the schema shows error 13 and Save
     stays disabled. Importing the same file with `required` marks it invalid.
+15. Views: Generate a Detail view on a template with several kinds of field,
+    insert a Summary with the Insert menu (a value, a unit, a section), and
+    open Preview: entering values updates the card's summary line and the
+    Detail view table; an unclosed section shows its error under the box and
+    disables Save. Save; the stored template has `views` with no `format`;
+    reopen and the boxes show the text. Raw HTML and a `javascript:` link in
+    a view show no markup and no live link in the Preview.
 
 ## 10. Open questions
 

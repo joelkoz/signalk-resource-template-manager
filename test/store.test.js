@@ -73,7 +73,7 @@ test('an unparseable stored timestamp does not block later writes', () => {
 test('reload from disk reproduces the same listing', () => {
   const dir = tmpDir()
   const s = new TemplateStore(dir)
-  s.put('waypoints:custom:a', tpl('custom:a', { views: { x: 1 } }))
+  s.put('waypoints:custom:a', tpl('custom:a', { display: { x: 1 } }))
   s.put('notes:custom:b', { ...tpl('custom:b'), resourceType: 'notes' })
   const again = new TemplateStore(dir)
   assert.deepEqual(again.list(), s.list())

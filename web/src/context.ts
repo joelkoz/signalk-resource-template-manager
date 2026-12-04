@@ -7,12 +7,18 @@ export interface ServerData {
   symbols: SymbolResource[]
   categories: QuantityCategory[]
   activeUnits: unknown
+  /** GET /signalk/v1/unitpreferences/definitions: the units each base unit converts to. */
+  unitDefinitions: unknown
+  /** GET /signalk/v1/unitpreferences/custom-definitions. */
+  customUnitDefinitions: unknown
 }
 
 export const ServerDataContext = createContext<ServerData>({
   symbols: [],
   categories: [],
-  activeUnits: undefined
+  activeUnits: undefined,
+  unitDefinitions: undefined,
+  customUnitDefinitions: undefined
 })
 
 export const useServerData = () => useContext(ServerDataContext)
