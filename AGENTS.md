@@ -134,6 +134,22 @@ build, and restart that server.
   configuration.
 - Do not change the version number in a contributor PR.
 
+## One change, one worktree, one session
+
+- **Keep the primary checkout on `main`, clean and built.** A developer's local
+  Signal K server usually loads the plugin by linking that checkout into its
+  `node_modules` (see *Build, test, run*). Whatever is checked out and built there
+  is what the server runs after its next restart, so it must only ever be
+  merged code. Never switch branches in it to do work.
+- **Do every change in its own `git worktree`** on a new branch from an
+  up-to-date `main`, one change per worktree. Remove the worktree and delete
+  the branch once the change has landed on `main`.
+- **Start each change in a fresh agent session.** Don't carry one long-lived
+  session from change to change. This file and `REQUIREMENTS.md` are the
+  project's memory: anything a later session needs to know (a rule, a decision,
+  a trap you hit) goes into them as part of the change, never only into a
+  session's context.
+
 ## Pull requests
 
 - Title: `type(scope): short imperative description`, lowercase, no period
