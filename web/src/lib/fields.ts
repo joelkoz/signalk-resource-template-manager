@@ -8,14 +8,15 @@ import { PropertySchema, Template } from '../../../src/shared/types'
 import { CATEGORY_KEYWORD } from '../../../src/shared/units'
 import { keyForLabel, uniqueKey } from './fieldKey'
 
-export type Kind = 'text' | 'choice' | 'number' | 'integer' | 'boolean' | 'locked'
+export type Kind = 'text' | 'choice' | 'number' | 'integer' | 'boolean' | 'datetime' | 'locked'
 
 export const KIND_LABELS: Record<Exclude<Kind, 'locked'>, string> = {
   text: 'Text',
   choice: 'Choice',
   number: 'Number',
   integer: 'Whole number',
-  boolean: 'Yes/No'
+  boolean: 'Yes/No',
+  datetime: 'Date and time'
 }
 
 export interface FieldRow {
@@ -53,7 +54,8 @@ export interface FieldModel {
   extraSummary: string[]
 }
 
-// Keywords that change what the value is; a property using one is locked.
+// Keywords that change what the value is; a property using one is locked,
+// except `format: "date-time"` on a string, which is the Date and time kind.
 const STRUCTURAL = [
   'format', 'const', 'oneOf', 'anyOf', 'allOf', 'not', '$ref', 'if', 'then', 'else', 'items', 'properties'
 ]
@@ -63,7 +65,8 @@ const KIND_TYPE: Record<Exclude<Kind, 'locked'>, string> = {
   choice: 'string',
   number: 'number',
   integer: 'integer',
-  boolean: 'boolean'
+  boolean: 'boolean',
+  datetime: 'string'
 }
 
 // Which managed keywords each kind owns, beyond type / title / description.
@@ -72,9 +75,33 @@ const KIND_KEYWORDS: Record<Exclude<Kind, 'locked'>, string[]> = {
   choice: ['enum'],
   number: ['minimum', 'maximum', CATEGORY_KEYWORD],
   integer: ['minimum', 'maximum'],
-  boolean: []
+  boolean: [],
+  datetime: ['format']
 }
-const ALL_KIND_KEYWORDS = ['maxLength', 'enum', 'minimum', 'maximum', CATEGORY_KEYWORD]
+const ALL_KIND_KEYWORDS = ['maxLength', 'enum', 'minimum', 'maximum', CATEGORY_KEYWORD, 'format']
+
+/** The one `format` the editor authors (an RFC 3339 timestamp). */
+export const DATE_TIME_FORMAT = 'date-time'
+
+// String constraints that no timestamp is written to satisfy: switching a
+// field to Date and time removes them, or every picked date would fail them.
+const DROPPED_ENTERING_DATETIME = ['pattern', 'minLength']
+
+/**
+ * True for the Date and time shape: a string with `format: "date-time"`, no
+ * `enum` and no other keyword that changes what the value is. The same test
+ * a chartplotter applies before showing the value as a local date.
+ */
+export function isDateTimeProperty(prop: unknown): boolean {
+  if (typeof prop !== 'object' || prop === null || Array.isArray(prop)) return false
+  const p = prop as PropertySchema
+  return (
+    p.type === 'string' &&
+    p.format === DATE_TIME_FORMAT &&
+    !('enum' in p) &&
+    STRUCTURAL.filter((k) => k in p).length === 1
+  )
+}
 
 let uidCounter = 0
 const nextUid = () => `f${++uidCounter}`
@@ -108,9 +135,23 @@ function parseProperty(prop: unknown): Parsed {
   const description = optionalString(p.description)
   if (title === null || description === null) return locked
   if (p.readOnly === true) return { ...locked, title }
-  if (STRUCTURAL.some((k) => k in p)) return { ...locked, title }
+  // Only the plain shape is the Date and time kind; with an enum it is a
+  // fixed list of instants, which the editor cannot author.
+  const dateTime = isDateTimeProperty(p)
+  if (!dateTime && STRUCTURAL.some((k) => k in p)) return { ...locked, title }
 
-  const base = { title, description, choices: [] as string[] }
+  // Every authored row reads the stored limits, whether or not its kind
+  // manages them: after a kind change, a kept limit then shows in the row,
+  // and clearing it is seen as a change (§7.4).
+  const base = {
+    title,
+    description,
+    choices: [] as string[],
+    maxLength: optionalNumber(p.maxLength) ?? undefined,
+    minimum: optionalNumber(p.minimum) ?? undefined,
+    maximum: optionalNumber(p.maximum) ?? undefined
+  }
+  if (dateTime) return { ...base, kind: 'datetime' }
   switch (p.type) {
     case 'string': {
       if ('enum' in p) {
@@ -210,6 +251,8 @@ function rowValue(row: Parsed, keyword: string): unknown {
       return row.maximum
     case CATEGORY_KEYWORD:
       return row.category
+    case 'format':
+      return row.kind === 'datetime' ? DATE_TIME_FORMAT : undefined
     default:
       return undefined
   }
@@ -238,6 +281,7 @@ function toProperty(row: FieldRow): PropertySchema {
         delete prop[keyword]
       }
     }
+    if (row.kind === 'datetime') for (const keyword of DROPPED_ENTERING_DATETIME) delete prop[keyword]
   }
   return prop
 }

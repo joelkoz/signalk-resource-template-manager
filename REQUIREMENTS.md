@@ -433,6 +433,7 @@ the kind), and last, on one line, **required** and **show in summary**:
 | Number | `type: "number"` | category → `x-sk-category`; optional min / max → `minimum` / `maximum` |
 | Whole number | `type: "integer"` | optional min / max |
 | Yes/No | `type: "boolean"` | — |
+| Date and time | `type: "string"`, `format: "date-time"` | — (a note says the value is an ISO 8601 timestamp shown in local time) |
 
 - **Add property** collapses the row that was last (if expanded), then
   appends an expanded row with an empty label (property name `field`, or
@@ -468,16 +469,26 @@ the kind), and last, on one line, **required** and **show in summary**:
   entries naming no declared field are kept at the end.
 - Min ≤ max when both are set. Integer min/max must be integers.
 - A property the editor cannot author is shown as a locked row ("edit in
-  JSON"): a `type` that is not one of the five kinds (nested `object` /
+  JSON"): a `type` that is not one of the kinds (nested `object` /
   `array`, a type list, none), `readOnly: true`, an `enum` that is not a list
   of strings on a string, or a keyword that changes what the value is
   (`format`, `const`, `oneOf`, `anyOf`, `allOf`, `not`, `$ref`, `if`,
-  `items`, `properties`). It keeps its
+  `items`, `properties`). The exception is `format: "date-time"` on a string
+  with no `enum` and no other such keyword: that is the Date and time kind.
+  Any other `format` (`date`, `uri`, …) stays locked. It keeps its
   position and its full definition on save, and it may still be reordered or
   deleted.
 - For an authored kind, keywords the row does not manage (for example
   `pattern` on a Text field, `default`, `examples`, `x-` keywords) are kept
   untouched on save.
+- Changing a field's kind removes the kind keywords (`maxLength`, `enum`,
+  `minimum`, `maximum`, `x-sk-category`, `format`) the new kind does not
+  manage. Changing to Date and time also removes `pattern` and `minLength`,
+  which no timestamp is written to meet. Every row reads its stored limits
+  (`maxLength`, `minimum`, `maximum`) whatever its kind, so a limit kept
+  through a kind change shows in the row (a `maxLength` on a date-time
+  switched to Text, say), and a limit the user clears stays cleared, before
+  or after a kind change.
 
 **Number categories and units.** A number that holds a physical quantity
 declares `x-sk-category`: a Signal K Unit Preferences category such as
@@ -569,7 +580,11 @@ the focus out of the field being typed in.
   above (or "Sample waypoint"), the template name, and the summary line built
   from the `summary` fields' current form values (number fields with a known
   category in the user's units, whole numbers as entered, booleans as Yes/No,
-  empty values omitted): the same values the form above shows.
+  Date and time fields in local date and time, empty values omitted): the
+  same values the form above shows. A date-time `enum` (a locked row) shows
+  as stored, as the form does.
+- Date and time fields use the form library's own date and time picker,
+  which keeps the form data as an ISO 8601 timestamp in UTC.
 - The preview's form data is scratch state: it is kept while the editor is
   open, so values typed in one opening are there in the next, and is never
   saved.
@@ -764,6 +779,14 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   (nested, `readOnly`, `format`, …) round-trips byte-for-byte; unmanaged
   keywords on an authored kind survive; property order survives; `required`
   and `summary` rebuild in field order.
+- Date and time: `format: "date-time"` reads as the kind and is written by
+  it; changing to or from it (Text, Choice, Number) adds or removes the
+  `format`, and entering it removes `pattern` / `minLength`; other formats
+  and a date-time `enum` stay locked (`isDateTimeProperty`). `dateTime`
+  accepts strict RFC 3339 only, the same as Freeboard-SK (a `T`, an offset,
+  no 30 February, no hour 24, no second 60), and shows anything else as
+  stored. A kind change shows saved limits the old kind did not read, and a
+  cleared limit stays cleared across kind changes.
 - Icons model: Any ↔ list; patterns keep their position and are never
   removed by picker edits; default-icon rules.
 - `formula`: the shipped arithmetic formulas (multiplication, temperature
