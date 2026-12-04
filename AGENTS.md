@@ -180,4 +180,12 @@ by someone else:
    question for the maintainer). Questions go first.
 
 This review costs no hosted-review budget, so it runs first and catches the
-cheap problems. It does not replace the hosted review a PR needs before merge.
+cheap problems.
+
+### Review needed before merge
+
+Until the 1.0 release, a PR needs **one** review of any kind before it is
+merged: this local review **or** a hosted one such as CodeRabbit. A hosted
+review is a bonus: don't hold a merge waiting for it or for its rate limit.
+If one lands after the merge, still fix or rebut its findings. Revisit this
+rule at 1.0.
