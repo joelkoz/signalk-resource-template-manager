@@ -140,7 +140,17 @@ function parseProperty(prop: unknown): Parsed {
   const dateTime = isDateTimeProperty(p)
   if (!dateTime && STRUCTURAL.some((k) => k in p)) return { ...locked, title }
 
-  const base = { title, description, choices: [] as string[] }
+  // Every authored row reads the stored limits, whether or not its kind
+  // manages them: after a kind change, a kept limit then shows in the row,
+  // and clearing it is seen as a change (§7.4).
+  const base = {
+    title,
+    description,
+    choices: [] as string[],
+    maxLength: optionalNumber(p.maxLength) ?? undefined,
+    minimum: optionalNumber(p.minimum) ?? undefined,
+    maximum: optionalNumber(p.maximum) ?? undefined
+  }
   if (dateTime) return { ...base, kind: 'datetime' }
   switch (p.type) {
     case 'string': {
@@ -382,22 +392,9 @@ export function relockKey(row: FieldRow): FieldRow {
  * to that: the editor then shows what will be written.
  */
 export function withKind(row: FieldRow, kind: Exclude<Kind, 'locked'>): FieldRow {
-  // A limit the row has not read (its saved kind did not manage it) is still
-  // written back from the saved definition; show it, so the editor shows
-  // what will be written.
-  const saved = (keyword: string) => {
-    const v = row.original?.[keyword]
-    return typeof v === 'number' && Number.isFinite(v) ? v : undefined
-  }
-  const next: FieldRow = { ...row, kind }
-  if (kind === 'text') next.maxLength = row.maxLength ?? saved('maxLength')
-  if (kind === 'number' || kind === 'integer') {
-    next.minimum = row.minimum ?? saved('minimum')
-    next.maximum = row.maximum ?? saved('maximum')
-  }
-  if (kind !== 'integer') return next
+  if (kind !== 'integer') return { ...row, kind }
   const original = row.original?.[CATEGORY_KEYWORD]
-  return { ...next, category: typeof original === 'string' ? original : undefined }
+  return { ...row, kind, category: typeof original === 'string' ? original : undefined }
 }
 
 /** The patch for a label edit: an unsaved row's key follows the label until typed. */

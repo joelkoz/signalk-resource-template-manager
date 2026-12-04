@@ -484,9 +484,11 @@ the kind), and last, on one line, **required** and **show in summary**:
 - Changing a field's kind removes the kind keywords (`maxLength`, `enum`,
   `minimum`, `maximum`, `x-sk-category`, `format`) the new kind does not
   manage. Changing to Date and time also removes `pattern` and `minLength`,
-  which no timestamp is written to meet. A limit the new kind manages but the
-  old one did not read (a `maxLength` on a date-time, say) is shown in the
-  row, since it is written back.
+  which no timestamp is written to meet. Every row reads its stored limits
+  (`maxLength`, `minimum`, `maximum`) whatever its kind, so a limit kept
+  through a kind change shows in the row (a `maxLength` on a date-time
+  switched to Text, say), and a limit the user clears stays cleared, before
+  or after a kind change.
 
 **Number categories and units.** A number that holds a physical quantity
 declares `x-sk-category`: a Signal K Unit Preferences category such as
@@ -783,7 +785,8 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   and a date-time `enum` stay locked (`isDateTimeProperty`). `dateTime`
   accepts strict RFC 3339 only, the same as Freeboard-SK (a `T`, an offset,
   no 30 February, no hour 24, no second 60), and shows anything else as
-  stored. A kind change shows saved limits the old kind did not read.
+  stored. A kind change shows saved limits the old kind did not read, and a
+  cleared limit stays cleared across kind changes.
 - Icons model: Any ↔ list; patterns keep their position and are never
   removed by picker edits; default-icon rules.
 - `formula`: the shipped arithmetic formulas (multiplication, temperature

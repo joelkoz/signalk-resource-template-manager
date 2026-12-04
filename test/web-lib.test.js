@@ -321,6 +321,30 @@ test('fields: isDateTimeProperty is the plain date-time string only', () => {
   assert.equal(isDateTimeProperty(undefined), false)
 })
 
+test('fields: a limit cleared before or after a kind change stays cleared', () => {
+  const t = sample()
+  const m = fieldsFromTemplate(t)
+  const row = (k) => m.rows.find((r) => r.key === k)
+  // a saved Text limit, cleared, then Text → Yes/No → Text
+  row('notes').maxLength = undefined
+  Object.assign(row('notes'), withKind(withKind(row('notes'), 'boolean'), 'text'))
+  assert.equal(row('notes').maxLength, undefined)
+  // a saved Number limit, cleared, then Number → Text → Number
+  row('minDepth').minimum = undefined
+  Object.assign(row('minDepth'), withKind(withKind(row('minDepth'), 'text'), 'number'))
+  const out = applyFields(t, m)
+  assert.equal('maxLength' in out.schema.properties.notes, false)
+  assert.equal('minimum' in out.schema.properties.minDepth, false)
+  // a limit the old kind did not manage, cleared after the change
+  const dt = {
+    resourceType: 'waypoints', id: 'custom:a', name: 'A',
+    schema: { type: 'object', properties: { when: { type: 'string', format: 'date-time', maxLength: 40 } } }
+  }
+  const dm = fieldsFromTemplate(dt)
+  const text = { ...withKind(dm.rows[0], 'text'), maxLength: undefined }
+  assert.deepEqual(applyFields(dt, { ...dm, rows: [text] }).schema.properties.when, { type: 'string' })
+})
+
 test('fields: a kind change shows saved limits the old kind did not read', () => {
   const t = {
     resourceType: 'waypoints', id: 'custom:a', name: 'A',
