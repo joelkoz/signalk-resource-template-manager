@@ -379,8 +379,34 @@ server's session cookie.
   (§4.1). The UI labels the template `name` "Template name" everywhere. If the key already exists in the
   merged listing, create and save are blocked with "A template with id
   `<id>` already exists — choose a different id."
+- A source is **another provider's** when its key is not in this plugin's
+  own listing (the rule the list and editor use, §7.2), not by its
+  `$source`.
+- Picking another provider's template fills in defaults, which the user may
+  edit before Create: the Template name is the source's name with one
+  trailing "(…)" removed plus " (Custom)" ("Marina (ActiveCaptain)" →
+  "Marina (Custom)"), and the id is the source's id after its namespace,
+  under `custom` (`actcapt:marina` → `custom:marina`). Characters an id part
+  may not hold become "-", and a taken id gets "-2", "-3", … A chartplotter
+  offers templates by name, so the copy is easy to tell from the original.
+  The id then no longer follows the name.
+- Defaults only replace a name and id the user has not changed: empty, or
+  exactly the defaults last filled in. A typed name or id is never
+  overwritten. Picking Blank or an own template again clears untouched
+  defaults. Copies of this plugin's own templates get no defaults. The rules
+  are `copyDefaults` / `untouchedByUser` in `web/src/lib/templates.ts`.
 - A copy takes every member of the source except `id`, `name`, `$source` and
-  `timestamp`; it gets the new name and id. The namespace still defaults to
+  `timestamp`; it gets the new name and id. A copy of **another provider's**
+  template also drops the flags that describe that provider's own data:
+  - `readOnly: true` from each of its properties: there the flag marks values
+    that provider writes, and in the user's own template nobody would, so the
+    fields could never be filled in (and the editor would show them as locked
+    rows). Nested definitions are copied as they are.
+  - `userCreatable: false`: there it means only that provider creates such
+    waypoints, so a chartplotter leaves the template out of its list of
+    templates to create a waypoint from. The user's copy must be offered.
+
+  A copy of one of this plugin's own templates keeps its flags. The namespace still defaults to
   `custom`, not the source's. This also covers
   "Duplicate" and "change an id".
 
@@ -807,6 +833,14 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
 - Schema ↔ field-model mapping for categories: picking a category writes
   `x-sk-category` only; (none) removes it; an unknown category, an integer's
   category and any other `x-` keyword round-trip unchanged.
+- Copy: every member but `id`, `name`, `$source`, `timestamp`; another
+  provider's `readOnly: true` dropped from top-level properties only (their
+  rows then read as authorable kinds) and its `userCreatable: false` dropped;
+  an own template's kept, decided by the caller's own-listing flag; the
+  source is not modified.
+- Copy defaults: the "(Custom)" name (one trailing "(…)" removed); the id
+  part cleaned and made unique with "-2", "-3", …; defaults replace only an
+  empty or untouched name and id.
 - Import parser: the three accepted shapes; stripping `$source` /
   `timestamp`; classification new / replace / conflict / invalid; a built-in
   override with `required` is invalid.

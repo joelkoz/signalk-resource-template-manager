@@ -166,6 +166,7 @@ export function App() {
       {dialog === 'new' && (
         <NewDialog
           templates={entries}
+          ownKeys={listing.own}
           existingKeys={allKeys}
           onClose={() => setDialog(null)}
           onCreate={(template) => {
