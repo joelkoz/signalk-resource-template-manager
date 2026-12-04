@@ -1103,3 +1103,94 @@ test('views: the Preview shows rendered views safely', () => {
   assert.equal(markdownLine('**3 m** · <b>x</b> [site](https://e.com)\n\n| a | b |\n|---|---|\n| 1 | 2 |'), '3 m · x site a b 1 2')
   assert.equal(markdownLine('Fuel\\_dock \\| 2'), 'Fuel_dock | 2')
 })
+
+// ---- views authoring fixes: Save explains itself; the Preview never shows a blank view unexplained ----
+test('editorState: a view edit makes a saved template dirty, so Save is enabled', () => {
+  const { saveBlocker } = require(L + 'editorState.js')
+  const t = viewTemplate({ detail: { text: '{{kind}}' } })
+  const pretty = (x) => JSON.stringify(x, null, 2)
+  const lastSaved = pretty(t)
+  const untouched = V.applyViews(t, V.viewsFromTemplate(t))
+  const edited = V.applyViews(t, { ...V.viewsFromTemplate(t), detail: '{{kind}} and more' })
+  const summaryOnly = V.applyViews(t, { ...V.viewsFromTemplate(t), summary: '{{depth}}' })
+  for (const [working, dirty] of [[untouched, false], [edited, true], [summaryOnly, true]]) {
+    const d = isDirty({ tab: 'form', working: pretty(working), jsonText: '', lastSaved })
+    assert.equal(d, dirty)
+    assert.equal(saveBlocker({ tab: 'form', busy: false, saved: true, dirty: d, errorCount: 0 }), dirty ? null : 'No changes to save')
+  }
+})
+
+test('editorState: a disabled Save always says why', () => {
+  const { saveBlocker } = require(L + 'editorState.js')
+  const base = { tab: 'form', busy: false, saved: true, dirty: true, errorCount: 0 }
+  assert.equal(saveBlocker(base), null)
+  assert.equal(saveBlocker({ ...base, errorCount: 1 }), 'Fix the problem marked in red to save')
+  assert.equal(saveBlocker({ ...base, errorCount: 3 }), 'Fix the 3 problems marked in red to save')
+  // errors come first: an untouched template that breaks a rule says what to fix
+  assert.equal(saveBlocker({ ...base, dirty: false, errorCount: 2 }), 'Fix the 2 problems marked in red to save')
+  assert.equal(saveBlocker({ ...base, dirty: false }), 'No changes to save')
+  // a template never saved can always be saved once it has no errors
+  assert.equal(saveBlocker({ ...base, saved: false, dirty: false }), null)
+  // the JSON tab checks on Save instead
+  assert.equal(saveBlocker({ ...base, tab: 'json', errorCount: 4 }), null)
+  assert.equal(saveBlocker({ ...base, busy: true }), 'Saving…')
+})
+
+test('views: sample values fit each field, keep what was entered, and skip what cannot be made up', () => {
+  assert.equal(V.sampleValue('k', { type: 'string', enum: ['full', 'self'] }), 'full')
+  assert.equal(V.sampleValue('k', { type: 'string', oneOf: [{ title: 'x' }, { const: 'a' }] }), 'a')
+  assert.equal(V.sampleValue('k', { const: 7 }), 7)
+  assert.equal(V.sampleValue('k', { type: 'boolean' }), true)
+  assert.equal(V.sampleValue('k', { type: 'number' }), 1)
+  assert.equal(V.sampleValue('k', { type: 'number', minimum: 5 }), 5)
+  assert.equal(V.sampleValue('k', { type: 'number', maximum: 0.5 }), 0.5)
+  assert.equal(V.sampleValue('k', { type: 'integer', minimum: 2.5 }), 3)
+  assert.equal(V.sampleValue('k', { type: 'integer', minimum: 0.2, maximum: 0.8 }), undefined)
+  assert.equal(V.sampleValue('k', { type: ['integer', 'null'] }), 1)
+  assert.equal(V.sampleValue('k', { type: 'string', format: 'date-time' }), V.SAMPLE_DATE_TIME)
+  assert.equal(V.sampleValue('k', { type: 'string', format: 'uri' }), 'https://example.com')
+  assert.equal(V.sampleValue('k', { type: 'string', format: 'ipv4' }), undefined)
+  assert.equal(V.sampleValue('vhf', { type: 'string', title: ' VHF channel ' }), 'Sample VHF channel')
+  assert.equal(V.sampleValue('vhf', { type: 'string' }), 'Sample vhf')
+  assert.equal(V.sampleValue('k', { type: 'string', title: 'Name', maxLength: 6 }), 'Sample')
+  assert.equal(V.sampleValue('k', { type: 'string', minLength: 50 }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'string', pattern: '^[0-9]+$' }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'object' }), undefined)
+  assert.equal(V.sampleValue('k', { type: 'array' }), undefined)
+  assert.equal(V.sampleValue('k', true), undefined)
+
+  const t = viewTemplate()
+  const filled = V.withSampleValues(t, { kind: 'self', fuel: false, depth: '' })
+  // entered values are kept, a No included; empty ones are filled
+  assert.equal(filled.kind, 'self')
+  assert.equal(filled.fuel, false)
+  assert.equal(filled.depth, 1)
+  assert.equal(filled.opened, V.SAMPLE_DATE_TIME)
+  assert.equal(filled['pump.out'], true)
+  assert.ok(!('tags' in filled))
+  // the input is not changed
+  assert.deepEqual(V.withSampleValues(t, {}), { depth: 1, kind: 'full', fuel: true, opened: V.SAMPLE_DATE_TIME, 'pump.out': true })
+  assert.deepEqual(V.withSampleValues({ ...t, schema: { type: 'object' } }, { a: 1 }), { a: 1 })
+})
+
+test('views: a generated view is blank with no values, and the Preview says so; sample values fill it', () => {
+  const { markdownLine } = require(L + 'markdown.js')
+  const marina = AC.templates['waypoints:actcapt:marina']
+  const t = { ...marina, views: { detail: { text: V.generateDetailView(marina) } } }
+  const options = { formatters: V.previewFormatters(UNITS) }
+  const empty = tv.renderView(t, V.previewWaypoint(t, {}, '', ''), 'detail', options)
+  assert.ok(empty.ok, empty.error)
+  assert.equal(V.rendersBlank(empty.markdown, markdownLine), true)
+  const sample = tv.renderView(t, V.previewWaypoint(t, V.withSampleValues(t, {}), '', ''), 'detail', options)
+  assert.ok(sample.ok, sample.error)
+  assert.equal(V.rendersBlank(sample.markdown, markdownLine), false)
+  assert.match(sample.markdown, /^\| \| \|\n\|---\|---\|\n\|/)
+  // ActiveCaptain's own view, whose every part is in a section, too
+  const own = tv.renderView(marina, V.previewWaypoint(marina, {}, '', ''), 'detail', options)
+  assert.ok(own.ok && V.rendersBlank(own.markdown, markdownLine))
+  // blank means nothing to see: whitespace, or Markdown with no text and no image
+  assert.equal(V.rendersBlank('  \n\n', markdownLine), true)
+  assert.equal(V.rendersBlank('| | |\n|---|---|', markdownLine), true)
+  assert.equal(V.rendersBlank('![](https://e.com/a.png)', markdownLine), false)
+  assert.equal(V.rendersBlank('**x**', markdownLine), false)
+})

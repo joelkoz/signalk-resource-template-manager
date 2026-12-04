@@ -332,6 +332,85 @@ export function previewWaypoint(t: Template, data: Record<string, unknown>, name
   return resource
 }
 
+/** The time a sample date-time field gets: fixed, so the Preview is the same every time. */
+export const SAMPLE_DATE_TIME = '2026-06-01T12:00:00.000Z'
+
+const SAMPLE_FORMATS: Record<string, string> = {
+  'date-time': SAMPLE_DATE_TIME,
+  date: '2026-06-01',
+  time: '12:00:00',
+  email: 'name@example.com',
+  uri: 'https://example.com',
+  url: 'https://example.com',
+  iri: 'https://example.com'
+}
+
+/**
+ * A value the form accepts for one property, or undefined when there is no
+ * safe one to make up (a `pattern`, an unknown `format`, an object or array).
+ * Choices take their first value, yes/no is Yes (so its section shows),
+ * numbers are 1 moved inside their limits (in the base unit), text is
+ * "Sample <title>" cut to its maximum length.
+ */
+export function sampleValue(key: string, prop: unknown): unknown {
+  if (!isObject(prop)) return undefined
+  if (Object.hasOwn(prop, 'const')) return prop.const
+  if (Array.isArray(prop.enum) && prop.enum.length > 0) return prop.enum[0]
+  for (const list of [prop.oneOf, prop.anyOf]) {
+    if (!Array.isArray(list)) continue
+    const entry = list.find((e) => isObject(e) && Object.hasOwn(e, 'const'))
+    if (entry) return (entry as Record<string, unknown>).const
+  }
+  const type = typeOf(prop)
+  if (type === 'boolean') return true
+  if (type === 'number' || type === 'integer') {
+    const min = typeof prop.minimum === 'number' ? prop.minimum : undefined
+    const max = typeof prop.maximum === 'number' ? prop.maximum : undefined
+    let v = 1
+    if (min !== undefined && v < min) v = min
+    if (max !== undefined && v > max) v = max
+    if (type === 'integer') {
+      v = Math.ceil(v)
+      if (max !== undefined && v > max) return undefined
+    }
+    return v
+  }
+  if (type !== 'string') return undefined
+  if (typeof prop.format === 'string') return SAMPLE_FORMATS[prop.format]
+  if (prop.pattern !== undefined) return undefined
+  const title = typeof prop.title === 'string' && prop.title.trim() ? prop.title.trim() : key
+  let text = `Sample ${title}`
+  if (typeof prop.maxLength === 'number') text = text.slice(0, Math.max(0, prop.maxLength))
+  if (typeof prop.minLength === 'number' && text.length < prop.minLength) return undefined
+  return text === '' ? undefined : text
+}
+
+const isBlank = (v: unknown) => v === undefined || v === null || v === ''
+
+/**
+ * The Preview's scratch values with every empty field given a sample value,
+ * so a view whose rows sit in "has a value" sections shows something. A value
+ * already entered, a No included, is kept.
+ */
+export function withSampleValues(t: Template, data: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...data }
+  const props = isObject(t.schema.properties) ? t.schema.properties : {}
+  for (const [key, prop] of Object.entries(props)) {
+    if (!isBlank(out[key])) continue
+    const value = sampleValue(key, prop)
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
+/**
+ * Whether a view rendered to nothing a reader would see: no text and no
+ * image. A view whose every part is in a section for an empty field does.
+ */
+export function rendersBlank(markdown: string, line: (markdown: string) => string): boolean {
+  return markdown.trim() === '' || (line(markdown) === '' && !/!\[/.test(markdown))
+}
+
 // ---- Plain text for one line ----
 
 /** A Markdown syntax tree node (mdast), as far as plain text needs it. */

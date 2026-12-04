@@ -32,3 +32,31 @@ export function isDirty({ tab, working, jsonText, lastSaved }: DirtyInput): bool
   const json = normalised(jsonText)
   return json === null || json !== working
 }
+
+export interface SaveInput {
+  tab: 'form' | 'json'
+  busy: boolean
+  /** False for a template that has never been saved. */
+  saved: boolean
+  dirty: boolean
+  /** The form's errors (validator, rows, icons, id), wherever they are shown. */
+  errorCount: number
+}
+
+/**
+ * Why Save is disabled, or null when it is enabled (REQUIREMENTS §7.4). The
+ * editor shows the reason, so a disabled Save never goes unexplained: an
+ * error can sit far from where the user is typing (a long property list puts
+ * the problem list well above the Views boxes). The JSON tab checks on Save
+ * instead, so its errors never disable the button.
+ */
+export function saveBlocker({ tab, busy, saved, dirty, errorCount }: SaveInput): string | null {
+  if (busy) return 'Saving…'
+  if (tab === 'form' && errorCount > 0) {
+    return errorCount === 1
+      ? 'Fix the problem marked in red to save'
+      : `Fix the ${errorCount} problems marked in red to save`
+  }
+  if (saved && !dirty) return 'No changes to save'
+  return null
+}
