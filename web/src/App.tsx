@@ -116,16 +116,18 @@ export function App() {
     )
   }
 
-  const own = entries.filter(([k]) => listing.own.has(k)).map(([, t]) => t)
+  // The main page lists this plugin's templates only. Other providers'
+  // templates still count as taken ids and can be copied (New → Start from).
+  const ownEntries = useMemo(() => entries.filter(([k]) => listing.own.has(k)), [entries, listing.own])
+  const ownUnusable = listing.unusable.filter((k) => listing.own.has(k))
 
   return (
     <ServerDataContext.Provider value={server}>
       {loadError && <p className="error banner" role="alert">{loadError}</p>}
-      {listing.unusable.length > 0 && (
+      {ownUnusable.length > 0 && (
         <p className="warning banner">
-          {listing.unusable.length === 1 ? '1 template is' : `${listing.unusable.length} templates are`} malformed
-          and not shown:{' '}
-          {listing.unusable.map((k) => (listing.own.has(k) ? `${k} (this plugin's store)` : k)).join(', ')}
+          {ownUnusable.length === 1 ? '1 template is' : `${ownUnusable.length} templates are`} malformed and not
+          shown: {ownUnusable.join(', ')}
         </p>
       )}
       {notice && (
@@ -149,11 +151,10 @@ export function App() {
         />
       ) : (
         <TemplateList
-          templates={entries}
-          ownKeys={listing.own}
+          templates={ownEntries}
           onNew={() => setDialog('new')}
           onImport={() => setDialog('import')}
-          onExportAll={() => download('waypoint-templates.json', exportListing(own))}
+          onExportAll={() => download('waypoint-templates.json', exportListing(ownEntries.map(([, t]) => t)))}
           onOpen={open}
           onDelete={remove}
           onExport={(key) => download(`${slugify(listing.all[key].name) || 'template'}.json`, exportListing([listing.all[key]]))}
