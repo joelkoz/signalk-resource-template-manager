@@ -54,9 +54,12 @@ export function App() {
 
   const reload = useCallback(async () => {
     try {
-      const [all, own] = await Promise.all([api.listWaypointTemplates(), settle(api.listOwnWaypointTemplates())])
+      // Both are required: the page lists own templates only, so a failed own
+      // listing must show an error, never an empty page (the previous listing
+      // is kept).
+      const [all, own] = await Promise.all([api.listWaypointTemplates(), api.listOwnWaypointTemplates()])
       const { usable, unusable } = usableListing(all)
-      setListing({ all: usable, own: new Set(Object.keys(own ?? {})), unusable })
+      setListing({ all: usable, own: new Set(Object.keys(own)), unusable })
       setLoadError('')
     } catch (e) {
       setLoadError(
@@ -116,16 +119,18 @@ export function App() {
     )
   }
 
-  const own = entries.filter(([k]) => listing.own.has(k)).map(([, t]) => t)
+  // The main page lists this plugin's templates only. Other providers'
+  // templates still count as taken ids and can be copied (New → Start from).
+  const ownEntries = useMemo(() => entries.filter(([k]) => listing.own.has(k)), [entries, listing.own])
+  const ownUnusable = listing.unusable.filter((k) => listing.own.has(k))
 
   return (
     <ServerDataContext.Provider value={server}>
       {loadError && <p className="error banner" role="alert">{loadError}</p>}
-      {listing.unusable.length > 0 && (
+      {ownUnusable.length > 0 && (
         <p className="warning banner">
-          {listing.unusable.length === 1 ? '1 template is' : `${listing.unusable.length} templates are`} malformed
-          and not shown:{' '}
-          {listing.unusable.map((k) => (listing.own.has(k) ? `${k} (this plugin's store)` : k)).join(', ')}
+          {ownUnusable.length === 1 ? '1 template is' : `${ownUnusable.length} templates are`} malformed and not
+          shown: {ownUnusable.join(', ')}
         </p>
       )}
       {notice && (
@@ -149,11 +154,10 @@ export function App() {
         />
       ) : (
         <TemplateList
-          templates={entries}
-          ownKeys={listing.own}
+          templates={ownEntries}
           onNew={() => setDialog('new')}
           onImport={() => setDialog('import')}
-          onExportAll={() => download('waypoint-templates.json', exportListing(own))}
+          onExportAll={() => download('waypoint-templates.json', exportListing(ownEntries.map(([, t]) => t)))}
           onOpen={open}
           onDelete={remove}
           onExport={(key) => download(`${slugify(listing.all[key].name) || 'template'}.json`, exportListing([listing.all[key]]))}

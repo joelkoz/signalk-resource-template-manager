@@ -340,12 +340,13 @@ server's session cookie.
 - **Writes always pass `provider=signalk-resource-template-manager`.** Without
   it a new key goes to the server's *default* provider for `templates`, which
   is whichever plugin registered that type first.
-- **Templates from other providers are read-only in the UI.** A template is
-  editable only when its key appears in this plugin's own listing. Others are
-  shown with their `$source`, can be viewed (JSON tab, read-only) and used as
-  the source of *New → Start from*, but not edited or deleted here. (The server
-  routes a write to an existing key to the provider that owns it, so an edit
-  here would land in the other plugin.)
+- **Templates from other providers are never edited here.** The app manages
+  the templates it hosts: a template is listed and editable only when its key
+  appears in this plugin's own listing. Others are not listed (§7.2); they can
+  only be the source of *New → Start from*, and their keys count as taken.
+  (The server routes a write to an existing key to the provider that owns it,
+  so an edit here would land in the other plugin.) The editor keeps a
+  read-only mode as a guard: it never writes a key this plugin does not own.
 - A 401/403 on a write shows "Log in to Signal K with a user that can write
   resources"; the list stays readable when only writes are refused. A 401/403
   on a read (a server that does not allow anonymous reads) shows "Log in to
@@ -357,16 +358,22 @@ server's session cookie.
 
 ### 7.2 List view
 
-- One card per waypoint template: icon preview, name, id, property count ("6 properties"), and a
-  "read-only · `<$source>`" badge for other providers' templates.
+- One card per waypoint template **hosted by this plugin**: icon preview,
+  name, id, property count ("6 properties"). Templates from other providers
+  (a plugin that publishes its own, say) are not listed.
 - Actions: **New**, **Import**, **Export** (all of this plugin's templates);
-  per card **Edit** (own only), **Delete** (own only), **Export**.
+  per card **Edit**, **Delete**, **Export**.
+- A banner names any of this plugin's stored templates that are malformed and
+  so not listed.
+- The page needs two listings, all waypoint templates and this plugin's own
+  (`provider=`). If either fails, the page shows the error and keeps what it
+  last showed; a failed own listing never shows as an empty list.
 - Empty state: a short explanation and a **New** button.
 
 ### 7.3 New → Start from
 
-- Choices: **Blank**, or a copy of any listed template (own or another
-  provider's). No predefined gallery. On a fresh install only *Blank* exists.
+- Choices: **Blank**, or a copy of any waypoint template on the server (own
+  or another provider's, though only own ones are listed, §7.2). No predefined gallery. On a fresh install only *Blank* exists.
 - The user enters a **Template name** (the template `name`), a namespace
   (default `custom`) and an id, which follows the template name until typed
   (§4.1). The UI labels the template `name` "Template name" everywhere. If the key already exists in the
@@ -660,7 +667,7 @@ drop them); the user removes them in the JSON tab. The glob matcher in
 ### 7.8 JSON tab
 
 - Shows the template as pretty-printed JSON (without `$source` / `timestamp`).
-- Editable for own templates, read-only for others'.
+- Editable (only own templates are opened, §7.2).
 - Switching back to Form, or saving, parses and validates (§5). Parse errors
   and validation errors keep the user on the JSON tab with the messages shown.
 - `resourceType` and `id` cannot be changed here after the first save (an
