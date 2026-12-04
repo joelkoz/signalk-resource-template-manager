@@ -89,9 +89,11 @@ build, and restart that server.
   needs a round-trip test.
 - **An override of a built-in waypoint type never has required fields.**
   `src/shared/builtins.ts` holds Freeboard-SK's built-in ids. The validator
-  rejects `required` on such a template, the store drops it on load (and
-  leaves the file alone), and the editor disables Required. Keep the id list
-  in step with Freeboard-SK's `BUILTIN_WAYPOINT_TEMPLATES`.
+  rejects `required` on such a template (import included), the store drops
+  it on load (the file keeps it until the next save), and the editor
+  disables Required (`requiredEditable` in `web/src/lib/fields.ts`). The match
+  ignores case on purpose (REQUIREMENTS §4.2). Keep the id list in step with
+  Freeboard-SK's `BUILTIN_WAYPOINT_TEMPLATES`.
 - **Ids are immutable once saved.** Waypoints store the id in `type`;
   renaming it orphans them. "New → Start from" is how a user gets a new id.
 - **Saved property names may be renamed, but never silently.** Waypoints

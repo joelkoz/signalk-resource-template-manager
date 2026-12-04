@@ -111,12 +111,14 @@ test('error 12: includeDescription must be a boolean', () => {
 })
 
 test('error 13: a built-in override cannot mark fields required', () => {
+  // the base template's icons hold a namespaced pattern; drop them so the
+  // override's only error is the one under test
   const builtin = (id) => (t) => { t.id = id; delete t.icons }
   const r = check(builtin('waypoint'), 'waypoints:waypoint')
   assert.deepEqual(r.errors, [
-    '"waypoint" overrides a built-in waypoint type, so it cannot mark fields required: Fields of a built-in waypoint type are always optional in Freeboard'
+    '"waypoint" names a built-in waypoint type: its fields are always optional, so schema.required must be empty'
   ])
-  // every built-in id, matched without case (Freeboard reads legacy "pseudoAtoN")
+  // every built-in id, and any case variant of one (a legacy "pseudoAtoN" type)
   for (const id of ['pseudoaton', 'pseudoAtoN', 'whale', 'pob', 'start-boat', 'start-pin', 'Waypoint']) {
     assert.equal(check(builtin(id), `waypoints:${id}`).errors.length, 1, id)
   }

@@ -15,6 +15,7 @@ import {
   labelPatch,
   newRow,
   relockKey,
+  requiredEditable,
   rowError,
   withKind,
   unlockedKeyWarning
@@ -390,12 +391,11 @@ function RowEditor({ row, autoFocus, requiredLocked, onReplace, rows, resourceTy
         </div>
       )}
       <div className="inline-group">
-        <label className="inline">
+        <label className="inline" title={requiredLocked ? BUILTIN_REQUIRED_MESSAGE : undefined}>
           <input
             type="checkbox"
             checked={row.required}
-            disabled={requiredLocked && !row.required}
-            title={requiredLocked ? BUILTIN_REQUIRED_MESSAGE : undefined}
+            disabled={!requiredEditable(row, requiredLocked)}
             onChange={(e) => onChange({ required: e.target.checked })}
           />{' '}
           Required

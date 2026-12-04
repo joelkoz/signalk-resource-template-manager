@@ -92,6 +92,7 @@ src/                 server plugin (TypeScript, CommonJS) → plugin/
     types.ts         Template and related types
     key.ts           key <-> (resourceType, id) split/join, id grammar
     validate.ts      validation (errors + warnings), §5
+    builtins.ts      built-in waypoint ids and the override rule, §4.2
     glob.ts          icon glob matcher, §7.6
     units.ts         x-sk-category: fallback category list + helpers, §7.4
 web/                 React + Vite web app → public/
@@ -166,7 +167,8 @@ and the editor never drops it on save (§7.10).
   with `:`, and if it contains `:` the part before the first `:` (the
   namespace) matches `^[A-Za-z0-9_-]+$`. Bare ids (no `:`) are accepted
   (shared vocabulary, §1.1). Comparison is exact and case-sensitive; the
-  plugin never normalises an id.
+  plugin never normalises an id. The one exception is the built-in override
+  check (§4.2), which ignores case.
 - Ids created by the UI are `<namespace>:<id>`, entered as two fields:
   - **Namespace**: required, `^[A-Za-z0-9_-]+$`, default `custom`. Any
     namespace is allowed (an organisation or vendor may use its own).
@@ -181,17 +183,28 @@ and the editor never drops it on save (§7.10).
 A `waypoints` template whose id is the bare id of a chartplotter's built-in
 waypoint type overrides that built-in (#3407 §1.5). The built-ins are
 Freeboard-SK's: `waypoint`, `pseudoaton`, `whale`, `pob`, `start-boat`,
-`start-pin` (`src/shared/builtins.ts`). The match ignores case, because
-Freeboard-SK reads a legacy mixed-case `type` such as `pseudoAtoN` as the
-built-in, so a template with that id takes over the same waypoints.
+`start-pin` (`src/shared/builtins.ts`). The contract leaves "built-in" to
+each client and publishes no list, so this one is copied from Freeboard-SK
+and must be kept in step with it.
+
+This plugin matches those ids **without case**, which is stricter than
+Freeboard-SK: it overrides a built-in only on an exact id. Legacy waypoints
+carry mixed-case types such as `pseudoAtoN`. A template with that exact id
+is not an override in Freeboard-SK, but it claims those waypoints by exact
+match, so the same rule applies to it.
 
 An override **cannot make any field required**. Waypoints of a built-in type
 were saved before the override existed, and every untyped or unmatched
 waypoint shows as `waypoint`; a required field would make them impossible to
 save, and users must be able to add data to them later. Freeboard-SK treats
 every field of an override as optional. This plugin enforces the same rule:
-validation error 13 on write, `required` removed on load (§6.1), and the
-editor's Required checkbox disabled (§7.4).
+validation error 13 on write (including import, §7.10), `required` removed on
+load (§6.1), and the editor's Required checkbox disabled (§7.4).
+
+Removing `required` on load changes what every client is served, based on one
+client's list of built-ins, which bends §1's client-agnostic stance. It is
+kept because the alternative is worse: a hand-edited or copied-in file would
+otherwise serve a template that no client can honour.
 
 The Signal K server replaces a provider's rejection with its own generic
 error, so a direct `PUT` gets that error rather than error 13's text; the web
@@ -284,9 +297,11 @@ learn about template changes over the WebSocket without polling.
   memory. A file that fails to parse, or whose stored key does not hash to its
   file name, is skipped with an `app.error` log line and left on disk.
 - A stored built-in override (§4.2) that still has a non-empty
-  `schema.required` (written before error 13 existed) is loaded and served
-  without `required`, with one `app.error` line naming the template and the
-  fields. The file on disk is left as it is.
+  `schema.required` (a hand-edited or copied-in file, or one stored before
+  error 13 existed) is loaded and served without `required`, with an
+  `app.error` line naming the template and the fields. Loading never writes:
+  the line repeats on every start until the template is next saved, which
+  writes the file without `required`.
 - The plugin status line reports the template count.
 
 ### 6.2 Plugin lifecycle
@@ -444,8 +459,8 @@ the kind), and last, on one line, **required** and **show in summary**:
 - Required writes the key into `schema.required`; unchecking removes it. For
   a built-in override (§4.2) every Required checkbox is disabled (unless a row
   is somehow already required, so it can be cleared), with one line under the
-  Properties heading: "Fields of a built-in waypoint type are always optional
-  in Freeboard".
+  Properties heading: "Fields of a built-in waypoint type are always
+  optional". The rule is `requiredEditable` in `web/src/lib/fields.ts`.
 - Show in summary writes `summary` **in field order**: toggling rebuilds
   `summary` as the summary-flagged fields in their current row order.
   `required` is rebuilt the same way. A list whose members did not change
@@ -661,7 +676,8 @@ drop them); the user removes them in the JSON tab. The glob matcher in
   array of templates. Each template is stripped of `$source` / `timestamp` and
   validated. The import dialog lists each one with its status: new, replaces
   an own template, conflicts with another provider's template (skipped), or
-  invalid (with errors). The user confirms; replacements need an explicit
+  invalid (with errors). A built-in override that marks fields required is
+  invalid (error 13); import does not strip `required` for the user. The user confirms; replacements need an explicit
   per-item tick.
 - Import writes each accepted template with `PUT` and reports per-item
   success or failure.
@@ -730,8 +746,8 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   skipped, not fatal.
 - Writes are atomic (no partial file left on a simulated failure of the write
   step).
-- A stored built-in override with `required` loads without it, logs once,
-  and its file is unchanged; a namespaced template keeps its `required`.
+- A stored built-in override with `required` loads without it, logs once
+  (saying the next save removes it), and its file is unchanged; a namespaced template keeps its `required`.
   `setResource` of an override with `required` rejects.
 - Provider methods reject cleanly while the plugin is stopped. After the
   server unregisters the plugin on stop, the next start registers the
@@ -762,7 +778,10 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   `x-sk-category` only; (none) removes it; an unknown category, an integer's
   category and any other `x-` keyword round-trip unchanged.
 - Import parser: the three accepted shapes; stripping `$source` /
-  `timestamp`; classification new / replace / conflict / invalid.
+  `timestamp`; classification new / replace / conflict / invalid; a built-in
+  override with `required` is invalid.
+- `requiredEditable`: Required is locked off on a built-in override and free
+  otherwise; a required row on an override can still be unchecked.
 
 ### 9.4 Manual checks (Phase 3, independent server instance)
 
@@ -796,6 +815,10 @@ directory), never a shared one.
 13. Log out (or use a read-only user): listing works where the server allows
     reads (otherwise it shows the read log-in message), and save shows the
     write log-in message.
+14. Import a bare `waypoint` template without `required` and open it: every
+    Required checkbox is disabled, with the hint under Properties. In the JSON
+    tab, adding `"required": [...]` to the schema shows error 13 and Save
+    stays disabled. Importing the same file with `required` marks it invalid.
 
 ## 10. Open questions
 

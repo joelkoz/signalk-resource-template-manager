@@ -91,16 +91,16 @@ test('a stored built-in override with required is served without it, and the fil
   assert.equal('required' in s.get(key).template.schema, false)
   assert.deepEqual(s.get(key).template.schema.properties, { a: { type: 'string' } })
   assert.equal(errors.length, 1)
-  assert.match(errors[0], /waypoints:waypoint: ignoring required \(a\)/)
+  assert.match(errors[0], /waypoints:waypoint: ignoring required \(a\).*next save/)
   const onDisk = JSON.parse(fs.readFileSync(path.join(dir, 'templates', fileNameFor(key)), 'utf8'))
   assert.deepEqual(onDisk.template.schema.required, ['a'])
-  // a namespaced template keeps its required and logs nothing
+  // a namespaced template keeps its required and is not warned about
   const other = tpl('custom:w', { schema: { type: 'object', properties: { a: { type: 'string' } }, required: ['a'] } })
   s.put('waypoints:custom:w', other)
   const errors2 = []
   const again = new TemplateStore(dir, (m) => errors2.push(m))
   assert.deepEqual(again.get('waypoints:custom:w').template.schema.required, ['a'])
-  assert.equal(errors2.length, 1)
+  assert.equal(errors2.some((m) => m.includes('custom:w')), false)
 })
 
 test('corrupt and mismatched files are skipped and left on disk', () => {

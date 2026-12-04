@@ -1,7 +1,7 @@
 // Template validation (REQUIREMENTS §5), shared by the provider and the web
 // app. Pure: no I/O.
 
-import { BUILTIN_REQUIRED_MESSAGE, isBuiltinOverride } from './builtins'
+import { isBuiltinOverride } from './builtins'
 import { globMatch } from './glob'
 import { idError, joinKey, resourceTypeError } from './key'
 import { ValidationResult } from './types'
@@ -105,7 +105,7 @@ export function validateTemplate(key: string, body: unknown): ValidationResult {
         // Waypoints of a built-in type exist without these fields, and every
         // untyped waypoint shows as `waypoint`: none may become unsaveable.
         errors.push(
-          `"${String(id)}" overrides a built-in waypoint type, so it cannot mark fields required: ${BUILTIN_REQUIRED_MESSAGE}`
+          `"${String(id)}" names a built-in waypoint type: its fields are always optional, so schema.required must be empty`
         )
       } else {
         const rt = typeof resourceType === 'string' ? resourceType : ''

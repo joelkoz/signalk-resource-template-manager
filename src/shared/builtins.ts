@@ -2,8 +2,8 @@
 // (SignalK/signalk-server#3407 §1.5: a published template with a built-in's
 // bare id overrides it). Waypoints of that type existed before the override,
 // and for `waypoint` every untyped waypoint shows under it, so an override
-// cannot make a field required: Freeboard-SK treats all of its fields as
-// optional, and this plugin refuses `required` on such a template.
+// cannot make a field required, and this plugin refuses `required` on such a
+// template (REQUIREMENTS §4.2).
 
 import { Template } from './types'
 
@@ -18,10 +18,11 @@ export const BUILTIN_WAYPOINT_IDS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * True when a template of `resourceType` with this `id` overrides a built-in
- * waypoint type. Matched without case: Freeboard reads a legacy mixed-case
- * `type` such as `pseudoAtoN` as the built-in, so a template with that id
- * takes over the same old waypoints.
+ * True when a template of `resourceType` with this `id` is treated as an
+ * override of a built-in waypoint type. Matched without case, deliberately
+ * stricter than Freeboard-SK, which overrides only on an exact id: legacy
+ * waypoints carry mixed-case types such as `pseudoAtoN`, and a template with
+ * that exact id would claim them, so a case variant gets the same rule.
  */
 export function isBuiltinOverride(resourceType: unknown, id: unknown): boolean {
   return (
@@ -51,4 +52,4 @@ export function withoutBuiltinRequired<T extends Template>(template: T): { templ
   return { template: { ...template, schema }, stripped }
 }
 
-export const BUILTIN_REQUIRED_MESSAGE = 'Fields of a built-in waypoint type are always optional in Freeboard'
+export const BUILTIN_REQUIRED_MESSAGE = 'Fields of a built-in waypoint type are always optional'
