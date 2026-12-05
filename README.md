@@ -48,6 +48,20 @@ themselves; your Signal K server stores them as usual.
 - Import and export templates as JSON files.
 - Works on a phone or tablet as well as a desktop browser.
 
+## Screenshots
+
+The template editor:
+
+![The template editor, showing a Dive site template with its fields and icons](https://raw.githubusercontent.com/joelkoz/signalk-resource-template-manager/main/docs/screenshots/1_editor.jpg)
+
+The preview's **Input** tab, the form your chartplotter will show:
+
+![The Preview dialog's Input tab, filled in for a dive site](https://raw.githubusercontent.com/joelkoz/signalk-resource-template-manager/main/docs/screenshots/2_preview-input.jpg)
+
+The preview's **Output** tab, the waypoint as your chartplotter will list it:
+
+![The Preview dialog's Output tab, showing the waypoint's listing](https://raw.githubusercontent.com/joelkoz/signalk-resource-template-manager/main/docs/screenshots/3_preview-output.jpg)
+
 ## Requirements
 
 To create and edit waypoints that use your templates, you need a chartplotter

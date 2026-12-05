@@ -36,6 +36,9 @@ web/            React + Vite web app (→ public/)
 assets/         app icon (committed; declared as signalk.appIcon). The web
                 build copies it into public/assets/ (vite.config.ts), where
                 the admin Webapps page loads it — keep both.
+docs/screenshots/  App Store screenshots (declared in signalk.screenshots and
+                packed via `files`; the README links them by raw GitHub URL).
+                JPEG, fit within 800×600.
 test/           node --test suites
 plugin/         build output, gitignored — do not edit
 public/         build output, gitignored — do not edit

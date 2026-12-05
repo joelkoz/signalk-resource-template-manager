@@ -30,6 +30,11 @@
   "signalk": {
     "displayName": "Waypoint Template Manager",
     "appIcon": "assets/template-manager.svg",
+    "screenshots": [
+      "./docs/screenshots/1_editor.jpg",
+      "./docs/screenshots/2_preview-input.jpg",
+      "./docs/screenshots/3_preview-output.jpg"
+    ],
     "appstore": {
       "displayName": "Waypoint Template Manager",
       "categories": [
@@ -44,6 +49,7 @@
     "plugin",
     "public",
     "assets",
+    "docs/screenshots",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
