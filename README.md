@@ -1,18 +1,22 @@
 # Waypoint Template Manager
 
-Define your own kinds of waypoint — *Marina*, *Anchorage*, *Dive site*, *Fuel
-dock* — each with its own fields, and use them in any Signal K chartplotter
-that supports resource templates.
+Define your own kinds of structured waypoints — *Marina*, *Anchorage*, *Dive
+site*, *Fuel dock* — each with its own data fields that you can search and
+filter on.
 
-A **template** names a set of typed fields (text, a choice list, a number with
-units, a whole number, yes/no) and the icons a waypoint of that kind may use.
-A waypoint that uses the template carries those fields, so the data is
-structured — a marina's diesel availability and minimum depth, not a paragraph
-of free text.
+**Structured waypoints** are a new kind of Signal K waypoint that carries zero
+or more data fields along with its name, description, position and icon.
 
-This plugin stores your templates on your Signal K server and gives you an
-editor for them. It does not store the waypoints themselves; your chartplotter
-does that as usual.
+A **waypoint template** is the definition that names the set of typed fields
+(text, a choice list, a number with units, a whole number, yes/no) and the
+icons a waypoint of that kind may use. A waypoint that uses the template
+carries those fields, so the data is structured — a marina's diesel
+availability and minimum depth, not a paragraph of free text.
+
+This plugin lets you create waypoint templates and stores them on your Signal K
+server. It then provides the templates to any client that asks for them
+(Freeboard-SK is the reference client). It does not store the waypoints
+themselves; your chartplotter does that as usual.
 
 ## Features
 
@@ -46,11 +50,16 @@ does that as usual.
 ## Requirements
 
 To create and edit waypoints that use your templates, you need a chartplotter
-that supports resource templates: **Freeboard-SK 3.6 or later**.
+that supports resource templates: **Freeboard-SK 3.6 or later**, or another
+template-aware client. This plugin only defines the templates.
 
 ## Using it
 
-After installing, open **Waypoint Template Manager** from the Signal K
+Install **Waypoint Template Manager** from the Signal K **App Store** and
+restart the server when it asks. The plugin is enabled by default and needs no
+configuration.
+
+Then open **Waypoint Template Manager** from the Signal K
 **Webapps** page. You need to be logged in as a user who can write resources.
 
 ## Standards
