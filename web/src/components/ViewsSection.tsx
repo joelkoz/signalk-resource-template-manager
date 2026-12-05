@@ -20,20 +20,13 @@ import {
   ViewsModel
 } from '../lib/views'
 
-const BOXES: ReadonlyArray<{ name: ViewName; title: string; hint: string; rows: number }> = [
-  {
-    name: 'detail',
-    title: 'Detail',
-    hint: 'Shown in a waypoint’s details, in place of the chartplotter’s own list of fields. Markdown with Mustache tags.',
-    rows: 10
-  },
-  {
-    name: 'summary',
-    title: 'Summary',
-    hint: 'One line for lists and popups. Without it, chartplotters use the fields marked Summary.',
-    rows: 2
-  }
+const BOXES: ReadonlyArray<{ name: ViewName; title: string; rows: number }> = [
+  { name: 'detail', title: 'Detail View Template', rows: 10 },
+  { name: 'summary', title: 'Summary View Template', rows: 2 }
 ]
+
+/** The line under each box's heading. */
+const BOX_HINT = 'Enter Markdown to display data. Leave blank to use default output.'
 
 interface Props {
   template: Template
@@ -85,7 +78,6 @@ export function ViewsSection({ template, model, issues, readOnly, onChange, conf
 interface BoxProps {
   name: ViewName
   title: string
-  hint: string
   rows: number
   text: string
   fields: ViewField[]
@@ -96,7 +88,7 @@ interface BoxProps {
   canGenerate: boolean
 }
 
-function ViewBox({ name, title, hint, rows, text, fields, issues, readOnly, onChange, onGenerate, canGenerate }: BoxProps) {
+function ViewBox({ name, title, rows, text, fields, issues, readOnly, onChange, onGenerate, canGenerate }: BoxProps) {
   const ref = useRef<HTMLTextAreaElement>(null)
   const [selection, setSelection] = useState<[number, number] | null>(null)
   const id = `view-${name}`
@@ -132,6 +124,7 @@ function ViewBox({ name, title, hint, rows, text, fields, issues, readOnly, onCh
           </button>
         )}
       </div>
+      <span className="hint" id={`${id}-hint`}>{BOX_HINT}</span>
       <textarea
         id={id}
         ref={ref}
@@ -146,7 +139,6 @@ function ViewBox({ name, title, hint, rows, text, fields, issues, readOnly, onCh
           .join(' ')}
         onChange={(e) => onChange(e.target.value)}
       />
-      <span className="hint" id={`${id}-hint`}>{hint}</span>
       {/* Not a live region: messages carry character offsets, so they change on every keystroke. */}
       {errors.length > 0 && (
         <ul className="error" id={`${id}-errors`}>{errors.map((e) => <li key={e.message}>{e.message}</li>)}</ul>

@@ -14,6 +14,7 @@ import { applyIcons, iconErrors, IconsModel, iconsFromTemplate } from '../lib/ic
 import { isDirty, saveBlocker } from '../lib/editorState'
 import { includesDescription, templateShapeError, withDescription, withIncludeDescription } from '../lib/templates'
 import { stripMeta } from '../lib/importExport'
+import { DEFAULT_PREVIEW_TAB, PreviewTab } from '../lib/previewTabs'
 import { draftError, draftFromId, draftId, IdDraft, renamed } from '../lib/templateId'
 import { applyViews, splitViewProblems, ViewsModel, viewsFromTemplate } from '../lib/views'
 import { FieldsPane } from './FieldsPane'
@@ -111,6 +112,7 @@ export function Editor(props: EditorProps) {
   const [previewData, setPreviewData] = useState<PreviewData>({})
   const [previewName, setPreviewName] = useState('')
   const [previewDescription, setPreviewDescription] = useState('')
+  const [previewTab, setPreviewTab] = useState<PreviewTab>(DEFAULT_PREVIEW_TAB)
 
   const id = saved ? state.base.id : draftId(state.idDraft)
   const key = joinKey(state.base.resourceType, id)
@@ -441,6 +443,8 @@ export function Editor(props: EditorProps) {
           onWaypointNameChange={setPreviewName}
           waypointDescription={previewDescription}
           onWaypointDescriptionChange={setPreviewDescription}
+          tab={previewTab}
+          onTabChange={setPreviewTab}
           onClose={() => setPreviewOpen(false)}
         />
       )}

@@ -658,8 +658,11 @@ template never names a unit.
 **Views** (#3407 §1.7)
 
 Below the two panes, full width: a **Views** section with a monospace text
-box for **Detail** (ten lines, resizable) and one for **Summary** (two
-lines). Both are optional.
+box headed **Detail View Template** (ten lines, resizable) and one headed
+**Summary View Template** (two lines). Both are optional. Under each heading,
+above its box: "Enter Markdown to display data. Leave blank to use default
+output."
+
 
 - A box shows its view's `text`; a view that is absent, is not an object or
   has no string `text` shows an empty box. An empty box means no view: a box
@@ -719,11 +722,47 @@ lines). Both are optional.
 **Preview popup**
 
 The **Preview** button opens a popup (closed with **Close** or Escape). In the
-JSON tab it previews the JSON text as typed, or says why it cannot. The popup
-has up to three group boxes: **Input form** (the Name and Description boxes
-and the Details form), **Chartplotter listing** (the waypoint card) and, when
-the template has a `detail` view, **Detail view**. Typing in the popup never
-moves the focus out of the field being typed in.
+JSON tab it previews the JSON text as typed, or says why it cannot. A long
+form used to push the rendered output out of sight, so the popup splits what
+the user types from what it renders, in two tabs:
+
+- **Input**: the Name and Description boxes and the Details form.
+- **Output**, top to bottom: **Fill in sample values**, then a
+  **Chartplotter listing** group box (the waypoint card with its summary
+  line), then, when the template has a `detail` view, a **Detail view**
+  group box. The card comes first because it is short and every template
+  has one; the Detail view, which can be long, follows it.
+
+The tab bar sits at the top of the popup, above the one-line hint, and stays
+there while a long panel scrolls. It follows the WAI-ARIA tabs pattern: a
+`tablist` of two `tab` buttons, each `aria-controls` its `tabpanel`, which is
+`aria-labelledby` the tab. Only the selected tab is in the Tab order (roving
+`tabindex`); Left and Right arrows move to the other tab and wrap, Home and End
+go to the first and last, and moving selects the tab at once (automatic
+activation). The bar's logic, ids and default live in
+`web/src/lib/previewTabs.ts`; arrows with Alt, Ctrl or Cmd are left to the
+browser. Switching tabs scrolls the popup back to its top, and a field
+focused from below scrolls clear of the bar (`scroll-padding-top`). Both
+panels stay mounted, the hidden one with `hidden`, so switching never loses
+what the form holds; neither panel is a Tab stop itself, since each starts
+with a control. The bar fits at 360 px wide.
+
+- **The first opening shows Output**: it is what the popup is for, and with no
+  values yet it shows the empty-view notice and Fill in sample values right
+  there.
+- **The selected tab is scratch state, like the form data**: kept while the
+  editor is open, so the next opening shows the tab last used, and reset when
+  the editor closes.
+- **When the Details form cannot render the schema** (valid JSON the form
+  library rejects, such as a `$ref` to a missing definition), the message
+  saying why shows under the tab bar, on both tabs, so opening on Output
+  never hides it; the Input tab keeps the Name and Description boxes.
+- **When the JSON cannot be previewed** (invalid JSON, or not a template),
+  there is nothing for either tab to show, so the popup shows no tab bar:
+  only the hint and the message saying why. The selected tab is kept for
+  when the JSON is valid again.
+
+Typing in the popup never moves the focus out of the field being typed in.
 
 - The **Details form** exactly as a client renders it from the schema, using
   `@rjsf/core` with `@rjsf/validator-ajv8` (the same form library as the
@@ -743,9 +782,10 @@ moves the focus out of the field being typed in.
   conforming client is expected to do. Fields with an unknown or
   non-quantity category, or none, and all Whole number fields (whose limits
   the editor shows raw), use the plain number widget.
-- Below the form, a **waypoint card**: the default icon, the Name typed
-  above (or "Sample waypoint"), the template name, and the summary line from
-  `renderSummary` (`signalk-template-views`): the `summary` view when it
+- On the Output tab, a **waypoint card**: the default icon, the Name typed
+  on the Input tab (or "Sample waypoint"), the template name, and the
+  summary line from `renderSummary` (`signalk-template-views`): the
+  `summary` view when it
   renders, otherwise the `summary` fields' values joined by " · " (empty
   values and false yes/no fields left out, a true yes/no field by its title),
   as a chartplotter using the package shows it. The Markdown is reduced to
@@ -755,8 +795,8 @@ moves the focus out of the field being typed in.
 - **Views render from the popup's scratch values** and the editor's unsaved
   view text, and update as either changes. The sample waypoint is a Point
   at a fixed position, so `@position` shows something, with the Name and
-  Description typed above (an empty Description is left out). Values are
-  formatted as the form shows them: a number with a known category in the
+  Description typed on the Input tab (an empty Description is left out).
+  Values are formatted as the form shows them: a number with a known category in the
   user's preferred unit with its symbol (`{{key|value}}` without the symbol),
   `{{key|<unit>}}` converted with that unit's Unit Preferences formula (a
   unit the category does not offer shows the plain display value), whole
@@ -780,7 +820,7 @@ moves the focus out of the field being typed in.
 - The preview's form data is scratch state: it is kept while the editor is
   open, so values typed in one opening are there in the next, and is never
   saved.
-- **Fill in sample values**, at the top of the Input form, puts a sample
+- **Fill in sample values**, at the top of the Output tab, puts a sample
   value in every empty field (`withSampleValues` in `web/src/lib/views.ts`)
   and, when the Description box is offered and empty, a sample description.
   A value already entered is kept, a No included. A choice takes its first
@@ -791,14 +831,15 @@ moves the focus out of the field being typed in.
   sure to pass (a `pattern`, another `format`, `exclusiveMinimum`,
   `exclusiveMaximum` or `multipleOf`, a minimum length the text does not
   reach, an integer range with no whole number, an object or array) is left
-  empty.
+  empty. The popup stays on Output, so the views fill in where the user is
+  looking; the values show on the Input tab.
 - The scratch values start empty, and a view usually puts each row in a
   section for its field (Generate does, so empty fields show no row). Such a
   view renders to nothing, which looks like a broken preview. So when the
   Detail view renders without error but shows nothing a reader would see (no
   text and no image, `rendersBlank`), its box says so in place of the empty
-  output: "The Detail view shows nothing for these values. Enter values in
-  the form above, or use Fill in sample values." The note about the
+  output: "The Detail view shows nothing for these values. Enter values on
+  the Input tab, or use Fill in sample values." The note about the
   description still shows above it when it applies.
 
 ### 7.5 Fields the editor does not author
@@ -1102,6 +1143,9 @@ throwaway CommonJS directory (`tsconfig.test.json` → `.test-build/`), and runs
   reason whenever Save is disabled (errors first, counted; no changes;
   saving), none for a never-saved template without errors or on the JSON
   tab.
+- Preview tabs: Input then Output, opening on Output; Left and Right wrap,
+  Home and End go to the ends, any other key leaves the tab alone; each
+  tab's id and its panel's id are distinct.
 - Sample values: each kind gets a value its schema accepts (first choice or
   `const`, Yes, 1 inside min/max and rounded up for an integer, fixed
   date-time and format examples, "Sample <title>" within `maxLength`); a
@@ -1159,11 +1203,20 @@ directory), never a shared one.
     stays disabled. Importing the same file with `required` marks it invalid.
 15. Views: Generate a Detail view on a template with several kinds of field,
     insert a Summary with the Insert menu (a value, a unit, a section), and
-    open Preview: entering values updates the card's summary line and the
-    Detail view table; an unclosed section shows its error under the box and
-    disables Save. Save; the stored template has `views` with no `format`;
-    reopen and the boxes show the text. Raw HTML and a `javascript:` link in
-    a view show no markup and no live link in the Preview.
+    open Preview: it opens on Output; entering values on Input updates the
+    card's summary line and the Detail view table on Output; an unclosed
+    section shows its error under the box and disables Save. Save; the
+    stored template has `views` with no `format`; reopen and the boxes show
+    the text. Raw HTML and a `javascript:` link in a view show no markup and
+    no live link in the Preview.
+16. Preview tabs: with a template of many fields, Preview opens on Output;
+    Fill in sample values fills the card and the Detail view and stays on
+    Output, and the values show on Input. On Input, typing in each box keeps
+    the focus; Tab reaches the selected tab only, Left/Right/Home/End switch
+    tabs, and the tab bar stays in view while the form scrolls. Close and
+    reopen: the last tab is shown. In the JSON tab, break the JSON and open
+    Preview: no tab bar, only the message. At 360 px wide both tabs show
+    and nothing scrolls sideways.
 
 ## 10. Open questions
 
