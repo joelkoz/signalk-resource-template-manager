@@ -36,6 +36,9 @@ web/            React + Vite web app (→ public/)
 assets/         app icon (committed; declared as signalk.appIcon). The web
                 build copies it into public/assets/ (vite.config.ts), where
                 the admin Webapps page loads it — keep both.
+docs/screenshots/  App Store screenshots (declared in signalk.screenshots and
+                packed via `files`; the README links them by raw GitHub URL).
+                JPEG, fit within 800×600.
 test/           node --test suites
 plugin/         build output, gitignored — do not edit
 public/         build output, gitignored — do not edit
@@ -133,6 +136,38 @@ build, and restart that server.
 - Keep `"signalk-plugin-enabled-by-default": true`: the plugin needs no
   configuration.
 - Do not change the version number in a contributor PR.
+
+## Releasing
+
+The maintainer publishes to npm **by hand**, with 2FA. There is no publish
+workflow and no `NPM_TOKEN` secret, so pushing a tag publishes nothing. An
+agent never runs `npm publish` and never pushes a tag.
+
+1. A release PR (`chore(release): prepare X.Y.Z for npm`) bumps `version` in
+   `package.json` and adds a user-facing `CHANGELOG.md` entry: what the
+   release offers, not a commit list. A pre-1.0 caret range (`^0.x.y`) never
+   picks up the next minor of `signalk-template-views`, so bump it here when
+   the release needs it.
+2. After it merges, the maintainer publishes from that exact merge commit,
+   once its `SignalK Plugin CI` run is green. The registry score's plugin-CI
+   check looks for a CI run on the exact published commit, so publish that
+   commit even if `main` has moved on. Publish from a throwaway worktree, so
+   the primary checkout stays on `main` and no stale build output (`tsc`
+   never empties `plugin/`) reaches the tarball:
+
+   ```sh
+   git fetch origin
+   git worktree add --detach ../publish <merge-sha>
+   cd ../publish
+   npm pkg get version         # must be the release version
+   npm ci                      # prepare builds plugin/ and public/
+   npm publish --dry-run       # read the file list
+   npm publish
+   cd - && git worktree remove ../publish
+   ```
+
+3. The App Store's Changelog tab shows the repo's GitHub Releases when there
+   are any, and falls back to the packaged `CHANGELOG.md` otherwise.
 
 ## One change, one worktree, one session
 

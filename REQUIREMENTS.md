@@ -61,7 +61,7 @@ The plugin:
 | Item | Value |
 |---|---|
 | npm name / plugin id | `signalk-resource-template-manager` |
-| Initial version | `0.1.0` |
+| First npm release | `0.9.0` (published by hand; see AGENTS.md *Releasing*) |
 | License | Apache-2.0 |
 | Node | `>=22.5.0` (CI matrix: Node 22 and 24) |
 | Keywords | `signalk-node-server-plugin`, `signalk-webapp`, `signalk-category-utility`, `signalk-category-chart-plotters`, plus search keywords |
