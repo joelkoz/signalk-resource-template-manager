@@ -4,6 +4,8 @@ Define your own kinds of structured waypoints — *Marina*, *Anchorage*, *Dive
 site*, *Fuel dock* — each with its own data fields that a supporting
 chartplotter can search and filter on.
 
+*Requires Freeboard-SK 3.6.0-beta.0 or later.*
+
 **Structured waypoints** are a new kind of Signal K waypoint that carries zero
 or more data fields along with its name, description, position and icon.
 
