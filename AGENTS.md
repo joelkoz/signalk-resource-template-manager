@@ -134,6 +134,32 @@ build, and restart that server.
   configuration.
 - Do not change the version number in a contributor PR.
 
+## Releasing
+
+The maintainer publishes to npm **by hand**, with 2FA. There is no publish
+workflow and no `NPM_TOKEN` secret, so pushing a tag publishes nothing. An
+agent never runs `npm publish` and never pushes a tag.
+
+1. A release PR (`chore(release): prepare X.Y.Z for npm`) bumps `version` in
+   `package.json` and adds a user-facing `CHANGELOG.md` entry: what the
+   release offers, not a commit list. A pre-1.0 caret range (`^0.3.0`) never
+   picks up the next minor of `signalk-template-views`, so bump it here when
+   the release needs it.
+2. After it merges, the maintainer publishes from a clean `main` at that merge
+   commit, once its `SignalK Plugin CI` run is green. The registry score's
+   plugin-CI check looks for a CI run on the exact published commit:
+
+   ```sh
+   git switch main && git pull --ff-only
+   git status --short          # must be empty
+   npm ci
+   npm publish --dry-run       # prepare builds plugin/ and public/
+   npm publish
+   ```
+
+3. The App Store's Changelog tab shows the repo's GitHub Releases when there
+   are any, and falls back to the packaged `CHANGELOG.md` otherwise.
+
 ## One change, one worktree, one session
 
 - **Keep the primary checkout on `main`, clean and built.** A developer's local

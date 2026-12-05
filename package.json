@@ -1,6 +1,6 @@
 {
   "name": "signalk-resource-template-manager",
-  "version": "0.1.0",
+  "version": "0.9.0",
   "description": "Define your own kinds of waypoint with typed fields and icons: a Signal K resource template provider and editor",
   "main": "plugin/index.js",
   "scripts": {
@@ -81,6 +81,6 @@
     "vite": "^8.4.0"
   },
   "dependencies": {
-    "signalk-template-views": "^0.2.0"
+    "signalk-template-views": "^0.3.0"
   }
 }
