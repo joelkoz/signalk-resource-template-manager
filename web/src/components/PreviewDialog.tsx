@@ -5,7 +5,7 @@
 import Form from '@rjsf/core'
 import { RJSFSchema, UiSchema, WidgetProps } from '@rjsf/utils'
 import validator from '@rjsf/validator-ajv8'
-import { Component, KeyboardEvent, ReactNode, useMemo, useRef } from 'react'
+import { Component, KeyboardEvent, ReactNode, useMemo, useRef, useState } from 'react'
 import { getView, renderSummary, renderView, usesDescription } from 'signalk-template-views'
 import { Template } from '../../../src/shared/types'
 import { categoryStatus, CATEGORY_KEYWORD } from '../../../src/shared/units'
@@ -49,17 +49,21 @@ function UnitWidget(props: WidgetProps) {
   )
 }
 
-class PreviewBoundary extends Component<{ children: ReactNode }, { error?: string }> {
-  state: { error?: string } = {}
-  static getDerivedStateFromError(e: Error) {
-    return { error: e.message }
+/**
+ * Catches a schema the form library cannot render. It reports the error
+ * instead of showing it, so the popup can show it above the tabs, where it
+ * is seen whichever tab is open.
+ */
+class PreviewBoundary extends Component<{ children: ReactNode; onError: (message: string) => void }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+  componentDidCatch(e: Error) {
+    this.props.onError(e.message)
   }
   render() {
-    return this.state.error ? (
-      <p className="error">The preview cannot render this schema: {this.state.error}</p>
-    ) : (
-      this.props.children
-    )
+    return this.state.failed ? null : this.props.children
   }
 }
 
@@ -124,12 +128,11 @@ function PreviewHint() {
 function PreviewTabBar({ tab, onTabChange }: { tab: PreviewTab; onTabChange: (tab: PreviewTab) => void }) {
   const buttons = useRef<Partial<Record<PreviewTab, HTMLButtonElement | null>>>({})
   const select = (next: PreviewTab) => {
-    if (next === tab) return
-    onTabChange(next)
-    // Each panel starts at its top, with the tab bar still in view.
-    buttons.current[next]?.closest('.modal-body')?.scrollTo({ top: 0 })
+    if (next !== tab) onTabChange(next)
   }
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // Alt, Ctrl and Cmd with an arrow belong to the browser and the OS.
+    if (e.altKey || e.ctrlKey || e.metaKey) return
     const next = tabForKey(PREVIEW_TABS, tab, e.key)
     if (!next) return
     e.preventDefault()
@@ -159,7 +162,10 @@ function PreviewTabBar({ tab, onTabChange }: { tab: PreviewTab; onTabChange: (ta
   )
 }
 
-/** A tab's panel. Both stay mounted, so switching never loses form state. */
+/**
+ * A tab's panel. Both stay mounted, so switching never loses form state. Not
+ * a Tab stop itself: each panel starts with a control that is.
+ */
 function PreviewPanel({ tab, shown, children }: { tab: PreviewTab; shown: boolean; children: ReactNode }) {
   return (
     <div
@@ -167,7 +173,6 @@ function PreviewPanel({ tab, shown, children }: { tab: PreviewTab; shown: boolea
       role="tabpanel"
       id={previewPanelId(tab)}
       aria-labelledby={previewTabId(tab)}
-      tabIndex={0}
       hidden={!shown}
     >
       {children}
@@ -211,11 +216,25 @@ function PreviewContent({
     }
   }, [template, data, waypointName, waypointDescription, server])
   const summary = rendered.summary
+  // Why the Details form cannot render this schema, if it cannot. The popup
+  // is modal, so the schema cannot change while this is mounted.
+  const [formError, setFormError] = useState<string>()
+  const root = useRef<HTMLDivElement>(null)
+  const showTab = (next: PreviewTab) => {
+    onTabChange(next)
+    // Each panel starts at its top, with the tab bar still in view.
+    root.current?.scrollIntoView({ block: 'start' })
+  }
 
   return (
-    <div className="preview">
-      <PreviewTabBar tab={tab} onTabChange={onTabChange} />
+    <div className="preview" ref={root}>
+      <PreviewTabBar tab={tab} onTabChange={showTab} />
       <PreviewHint />
+      {formError && (
+        <p className="error">
+          The preview cannot render this schema: {formError.replace(/\.+$/, '')}. The Input tab shows the Name and Description boxes only.
+        </p>
+      )}
       <PreviewPanel tab="input" shown={tab === 'input'}>
         {/* Every waypoint has its own name and description; they are not template properties. */}
         <div className="form-group">
@@ -239,7 +258,7 @@ function PreviewContent({
             />
           </div>
         )}
-        <PreviewBoundary key={schemaKey}>
+        <PreviewBoundary key={schemaKey} onError={setFormError}>
           <Form
             schema={template.schema as RJSFSchema}
             uiSchema={uiSchemaFor(template, server)}

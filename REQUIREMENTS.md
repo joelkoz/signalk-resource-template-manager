@@ -737,9 +737,12 @@ there while a long panel scrolls. It follows the WAI-ARIA tabs pattern: a
 `tabindex`); Left and Right arrows move to the other tab and wrap, Home and End
 go to the first and last, and moving selects the tab at once (automatic
 activation). The bar's logic, ids and default live in
-`web/src/lib/previewTabs.ts`. Switching tabs scrolls the popup back to its
-top. Both panels stay mounted, the hidden one with `hidden`, so switching never
-loses what the form holds. The bar fits at 360 px wide.
+`web/src/lib/previewTabs.ts`; arrows with Alt, Ctrl or Cmd are left to the
+browser. Switching tabs scrolls the popup back to its top, and a field
+focused from below scrolls clear of the bar (`scroll-padding-top`). Both
+panels stay mounted, the hidden one with `hidden`, so switching never loses
+what the form holds; neither panel is a Tab stop itself, since each starts
+with a control. The bar fits at 360 px wide.
 
 - **The first opening shows Output**: it is what the popup is for, and with no
   values yet it shows the empty-view notice and Fill in sample values right
@@ -747,6 +750,10 @@ loses what the form holds. The bar fits at 360 px wide.
 - **The selected tab is scratch state, like the form data**: kept while the
   editor is open, so the next opening shows the tab last used, and reset when
   the editor closes.
+- **When the Details form cannot render the schema** (valid JSON the form
+  library rejects, such as a `$ref` to a missing definition), the message
+  saying why shows under the tab bar, on both tabs, so opening on Output
+  never hides it; the Input tab keeps the Name and Description boxes.
 - **When the JSON cannot be previewed** (invalid JSON, or not a template),
   there is nothing for either tab to show, so the popup shows no tab bar:
   only the hint and the message saying why. The selected tab is kept for

@@ -167,6 +167,8 @@ ul.error, ul.warning { margin: 0.25rem 0; padding-left: 1.2rem; }
    nothing scrolls into view above the bar. */
 .preview-tabs { display: flex; position: sticky; top: -4px; z-index: 1; background: var(--surface); padding: 4px 0 0.5rem; margin-top: -4px; }
 .preview-tabs button { min-width: 6rem; }
+/* A field focused from below (Shift+Tab) scrolls clear of the sticky bar, label included. */
+.modal-body:has(.preview-tabs) { scroll-padding-top: 5rem; }
 .preview-panel { padding-top: 0.25rem; }
 .summary { margin-top: 0.25rem; overflow-wrap: anywhere; }
 .preview .form-group { margin-bottom: 0.75rem; display: flex; flex-direction: column; }
