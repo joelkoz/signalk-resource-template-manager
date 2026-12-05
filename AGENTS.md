@@ -142,19 +142,25 @@ agent never runs `npm publish` and never pushes a tag.
 
 1. A release PR (`chore(release): prepare X.Y.Z for npm`) bumps `version` in
    `package.json` and adds a user-facing `CHANGELOG.md` entry: what the
-   release offers, not a commit list. A pre-1.0 caret range (`^0.3.0`) never
+   release offers, not a commit list. A pre-1.0 caret range (`^0.x.y`) never
    picks up the next minor of `signalk-template-views`, so bump it here when
    the release needs it.
-2. After it merges, the maintainer publishes from a clean `main` at that merge
-   commit, once its `SignalK Plugin CI` run is green. The registry score's
-   plugin-CI check looks for a CI run on the exact published commit:
+2. After it merges, the maintainer publishes from that exact merge commit,
+   once its `SignalK Plugin CI` run is green. The registry score's plugin-CI
+   check looks for a CI run on the exact published commit, so publish that
+   commit even if `main` has moved on. Publish from a throwaway worktree, so
+   the primary checkout stays on `main` and no stale build output (`tsc`
+   never empties `plugin/`) reaches the tarball:
 
    ```sh
-   git switch main && git pull --ff-only
-   git status --short          # must be empty
-   npm ci
-   npm publish --dry-run       # prepare builds plugin/ and public/
+   git fetch origin
+   git worktree add --detach ../publish <merge-sha>
+   cd ../publish
+   npm pkg get version         # must be the release version
+   npm ci                      # prepare builds plugin/ and public/
+   npm publish --dry-run       # read the file list
    npm publish
+   cd - && git worktree remove ../publish
    ```
 
 3. The App Store's Changelog tab shows the repo's GitHub Releases when there

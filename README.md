@@ -1,14 +1,15 @@
 # Waypoint Template Manager
 
 Define your own kinds of structured waypoints — *Marina*, *Anchorage*, *Dive
-site*, *Fuel dock* — each with its own data fields that you can search and
-filter on.
+site*, *Fuel dock* — each with its own data fields that a supporting
+chartplotter can search and filter on.
 
 **Structured waypoints** are a new kind of Signal K waypoint that carries zero
 or more data fields along with its name, description, position and icon.
 
 A **waypoint template** is the definition that names the set of typed fields
-(text, a choice list, a number with units, a whole number, yes/no) and the
+(text, a choice list, a number with units, a whole number, yes/no, a date
+and time) and the
 icons a waypoint of that kind may use. A waypoint that uses the template
 carries those fields, so the data is structured — a marina's diesel
 availability and minimum depth, not a paragraph of free text.
@@ -16,7 +17,7 @@ availability and minimum depth, not a paragraph of free text.
 This plugin lets you create waypoint templates and stores them on your Signal K
 server. It then provides the templates to any client that asks for them
 (Freeboard-SK is the reference client). It does not store the waypoints
-themselves; your chartplotter does that as usual.
+themselves; your Signal K server stores them as usual.
 
 ## Features
 
