@@ -658,8 +658,11 @@ template never names a unit.
 **Views** (#3407 §1.7)
 
 Below the two panes, full width: a **Views** section with a monospace text
-box for **Detail** (ten lines, resizable) and one for **Summary** (two
-lines). Both are optional.
+box headed **Detail View Template** (ten lines, resizable) and one headed
+**Summary View Template** (two lines). Both are optional. Under each heading,
+above its box: "Enter Markdown to display data. Leave blank to use default
+output."
+
 
 - A box shows its view's `text`; a view that is absent, is not an object or
   has no string `text` shows an empty box. An empty box means no view: a box
