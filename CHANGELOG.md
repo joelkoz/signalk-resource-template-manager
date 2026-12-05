@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.1
+
+- New App Store screenshots, built around a fuller example: a *Dive site*
+  template with a choice field, a depth in the user's units and a yes/no
+  field, shown in the editor and in both tabs of the Preview.
+- The README now says up front that Freeboard-SK 3.6.0-beta.0 or later is
+  required.
+
 ## 0.9.0
 
 First public release, published alongside the Freeboard-SK 3.6 beta.
