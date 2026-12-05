@@ -37,8 +37,9 @@ does that as usual.
   units and "show this only if…" sections for you, and **Generate** writes a
   starting table of every field. Chartplotters without view support show the
   waypoint as before.
-- A live preview of the form your chartplotter will show, the waypoint's
-  summary line, and its Detail view, as you type.
+- A live preview in two tabs: **Input**, the form your chartplotter will
+  show, and **Output**, the waypoint's summary line and its Detail view as
+  you type. **Fill in sample values** gives the views something to show.
 - Import and export templates as JSON files.
 - Works on a phone or tablet as well as a desktop browser.
 

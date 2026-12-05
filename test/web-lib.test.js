@@ -1202,3 +1202,43 @@ test('views: a generated view is blank with no values, and the Preview says so; 
   assert.equal(V.rendersBlank('![](https://e.com/a.png)', markdownLine), false)
   assert.equal(V.rendersBlank('**x**', markdownLine), false)
 })
+
+// ---- preview tabs (REQUIREMENTS §7.4 Preview popup) ------------------------
+const PT = require(L + 'previewTabs.js')
+
+test('preview tabs: Input then Output, opening on Output', () => {
+  assert.deepEqual([...PT.PREVIEW_TABS], ['input', 'output'])
+  assert.equal(PT.DEFAULT_PREVIEW_TAB, 'output')
+  assert.deepEqual(PT.PREVIEW_TABS.map((t) => PT.PREVIEW_TAB_LABELS[t]), ['Input', 'Output'])
+})
+
+test('preview tabs: arrows wrap, Home and End go to the ends, other keys are left alone', () => {
+  const tabs = PT.PREVIEW_TABS
+  assert.equal(PT.tabForKey(tabs, 'input', 'ArrowRight'), 'output')
+  assert.equal(PT.tabForKey(tabs, 'output', 'ArrowRight'), 'input')
+  assert.equal(PT.tabForKey(tabs, 'output', 'ArrowLeft'), 'input')
+  assert.equal(PT.tabForKey(tabs, 'input', 'ArrowLeft'), 'output')
+  assert.equal(PT.tabForKey(tabs, 'output', 'Home'), 'input')
+  assert.equal(PT.tabForKey(tabs, 'input', 'End'), 'output')
+  for (const key of ['ArrowUp', 'ArrowDown', 'Enter', ' ', 'Tab', 'a']) {
+    assert.equal(PT.tabForKey(tabs, 'input', key), null, key)
+  }
+  // Longer bars step one at a time; an unknown current tab counts as the first.
+  const three = ['a', 'b', 'c']
+  assert.equal(PT.tabForKey(three, 'a', 'ArrowRight'), 'b')
+  assert.equal(PT.tabForKey(three, 'b', 'ArrowLeft'), 'a')
+  assert.equal(PT.tabForKey(three, 'a', 'ArrowLeft'), 'c')
+  assert.equal(PT.tabForKey(three, 'x', 'ArrowRight'), 'b')
+  assert.equal(PT.tabForKey([], 'a', 'ArrowRight'), null)
+})
+
+test('preview tabs: each tab and its panel point at each other by distinct ids', () => {
+  const ids = new Set()
+  for (const t of PT.PREVIEW_TABS) {
+    ids.add(PT.previewTabId(t))
+    ids.add(PT.previewPanelId(t))
+  }
+  assert.equal(ids.size, PT.PREVIEW_TABS.length * 2)
+  assert.equal(PT.previewTabId('input'), 'preview-tab-input')
+  assert.equal(PT.previewPanelId('output'), 'preview-panel-output')
+})
